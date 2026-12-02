@@ -33,13 +33,20 @@ typedef struct _LEYLINE_FRAME
 // Half a second at the highest rate: well beyond the maximum reader lag.
 #define LEYLINE_CABLE_FRAMES            (LEYLINE_CABLE_MAX_RATE / 2)
 
-// Reader lag, in milliseconds. A reader further behind than the maximum is moved up to the target
-// so latency cannot build up (e.g. after the capture side stalls).
-// Both sides move data in bursts on their own 10 ms notification timers, so the reader needs up to about
-// one period of lag. When it runs out it records silence for the gap and keeps that much more lag, so a
-// target below the worst case only costs a gap early in a recording.
+// Reader lag, in milliseconds. Both sides move data in bursts on their own 10 ms notification timers,
+// so the reader needs up to about one period of lag; how much exactly depends on how the two timers line up.
+// Each cable starts at the initial target. When the reader runs out because the writer was late (the writer
+// writes again within LEYLINE_CABLE_LATE_WRITER_MS), the target grows by a step, up to the maximum target,
+// so a cable settles at the smallest lag that works on the machine after at most a few gaps.
+// A reader further behind than LEYLINE_CABLE_MAX_LAG_MS is moved up to the target so latency cannot build up
+// (e.g. after the capture side stalls).
 #define LEYLINE_CABLE_TARGET_LAG_MS     10
+#define LEYLINE_CABLE_LAG_STEP_MS       5
+#define LEYLINE_CABLE_MAX_TARGET_LAG_MS 40
+#define LEYLINE_CABLE_LATE_WRITER_MS    50
 #define LEYLINE_CABLE_MAX_LAG_MS        200
+
+#define LEYLINE_HNS_PER_MS              10000ULL
 
 // Topology filters per cable that report a jack (render + capture).
 #define LEYLINE_MAX_JACKS_PER_CABLE     2
@@ -60,6 +67,11 @@ typedef struct _LEYLINE_CABLE
     LEYLINE_FRAME   LastReadFrame;      // previous frame handed out, for 2x interpolation
     LEYLINE_FRAME   PendingFrame;       // 2x upsampling: second output frame not yet handed out
     BOOLEAN         HasPendingFrame;
+
+    ULONG           LagMs;              // the reader's target distance behind the writer (adapts, see above)
+    BOOLEAN         Starved;            // the reader ran out: record silence until LagMs of audio is buffered
+    BOOLEAN         StarveJudged;       // whether that gap was already counted as a late writer or a stop
+    ULONGLONG       StarvedAt;          // interrupt time (100 ns units) the reader ran out
 
     volatile LONG   Connected;
     LEYLINE_JACK    Jacks[LEYLINE_MAX_JACKS_PER_CABLE];   // guarded by g_JackMutex
@@ -86,10 +98,11 @@ static ULONGLONG FramesForMs(ULONG Rate, ULONG Ms)
 // Caller holds the cable lock.
 static VOID ResetReaderLocked(_Inout_ LEYLINE_CABLE* Cable)
 {
-    ULONGLONG target = FramesForMs(Cable->Rate, LEYLINE_CABLE_TARGET_LAG_MS);
+    ULONGLONG target = FramesForMs(Cable->Rate, Cable->LagMs);
     Cable->ReadPos = (Cable->WritePos > target) ? Cable->WritePos - target : 0;
     RtlZeroMemory(&Cable->LastReadFrame, sizeof(Cable->LastReadFrame));
     Cable->HasPendingFrame = FALSE;
+    Cable->Starved = FALSE;
 }
 
 // Caller holds the cable lock and has checked that a frame is available.
@@ -113,6 +126,7 @@ NTSTATUS LeylineCablesInitialize()
         RtlZeroMemory(cable, sizeof(*cable));
         KeInitializeSpinLock(&cable->Lock);
         cable->Rate = 48000;
+        cable->LagMs = LEYLINE_CABLE_TARGET_LAG_MS;
         cable->Frames = (LEYLINE_FRAME*)ExAllocatePool2(POOL_FLAG_NON_PAGED, LEYLINE_CABLE_FRAMES * sizeof(LEYLINE_FRAME), LEYLINE_CABLE_POOLTAG);
         if (cable->Frames == NULL)
         {
@@ -156,11 +170,14 @@ VOID LeylineCableWrite(_In_ ULONG CableId, _In_reads_bytes_(ByteCount) const UCH
 
     if (SampleRate != cable->Rate)
     {
-        // The render side switched rate (48 <-> 96 kHz): old frames are at the wrong rate, drop them.
+        // The render side switched rate (48 <-> 96 kHz): old frames are at the wrong rate, drop them and let
+        // the reader wait for LagMs of new audio (not counted as a late writer).
         cable->Rate = SampleRate;
         cable->ReadPos = cable->WritePos;
         RtlZeroMemory(&cable->LastReadFrame, sizeof(cable->LastReadFrame));
         cable->HasPendingFrame = FALSE;
+        cable->Starved = TRUE;
+        cable->StarveJudged = TRUE;
     }
 
     while (frameCount > 0)
@@ -181,6 +198,7 @@ VOID LeylineCableRead(_In_ ULONG CableId, _Out_writes_bytes_(ByteCount) UCHAR* D
 {
     LEYLINE_FRAME* out = reinterpret_cast<LEYLINE_FRAME*>(Data);
     ULONG outFrames = ByteCount / LEYLINE_CABLE_BLOCK_ALIGN;
+    ULONG framesToRead = outFrames;     // 0 while waiting for the target lag after running out
     ULONG i = 0;
 
     LEYLINE_CABLE* cable = GetCable(CableId);
@@ -195,7 +213,36 @@ VOID LeylineCableRead(_In_ ULONG CableId, _Out_writes_bytes_(ByteCount) UCHAR* D
             ResetReaderLocked(cable);
         }
 
-        for (; i < outFrames; i++)
+        ULONGLONG now = KeQueryInterruptTime();
+        if (cable->Starved)
+        {
+            ULONGLONG buffered = cable->WritePos - cable->ReadPos;
+
+            // The writer is back. Soon after the gap means it was only late: keep more audio buffered from now on.
+            // Long after means it had stopped (nothing playing), which says nothing about the lag needed.
+            if (buffered > 0 && !cable->StarveJudged)
+            {
+                cable->StarveJudged = TRUE;
+                if (now - cable->StarvedAt < LEYLINE_CABLE_LATE_WRITER_MS * LEYLINE_HNS_PER_MS &&
+                    cable->LagMs < LEYLINE_CABLE_MAX_TARGET_LAG_MS)
+                {
+                    cable->LagMs += LEYLINE_CABLE_LAG_STEP_MS;
+                }
+            }
+
+            // Record silence until the target lag is buffered again, so the reader does not run out again on the
+            // next late burst (reading on right at the writer's edge would gap at every timing wobble).
+            if (buffered >= FramesForMs(cable->Rate, cable->LagMs))
+            {
+                cable->Starved = FALSE;
+            }
+            else
+            {
+                framesToRead = 0;
+            }
+        }
+
+        for (; i < framesToRead; i++)
         {
             ULONGLONG available = cable->WritePos - cable->ReadPos;
 
@@ -243,6 +290,13 @@ VOID LeylineCableRead(_In_ ULONG CableId, _Out_writes_bytes_(ByteCount) UCHAR* D
             }
 
             cable->LastReadFrame = out[i];
+        }
+
+        if (i < framesToRead && !cable->Starved)
+        {
+            cable->Starved = TRUE;
+            cable->StarveJudged = FALSE;
+            cable->StarvedAt = now;
         }
 
         KeReleaseSpinLock(&cable->Lock, oldIrql);
