@@ -24,3 +24,5 @@ driver/LeylineVAD/packages/
 driver/LeylineVAD/src/**/x64/
 driver/LeylineVAD/out/
 dist/
+
+prototypes/**/out/
