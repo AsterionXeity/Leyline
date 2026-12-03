@@ -1,8 +1,9 @@
 ; Leyline installer (Inno Setup 6).
 ;
-; Packs the published app (including its Driver\ folder with the Leyline Virtual Audio driver package) into a
-; single Leyline-Setup.exe. The driver itself is installed by Leyline: on first launch, and after an update that
-; ships a newer driver, Leyline shows its driver prompt and installs it with one administrator approval.
+; Packs the published app (including its Redist\ folder with the usbip-win2 installer) into a single
+; Leyline-Setup.exe. After copying the files, Setup runs "Leyline.exe --setup-audio": it removes Leyline's former
+; test-signed kernel driver if present and installs usbip-win2 silently when it is missing. usbip-win2's
+; Microsoft-signed driver runs Leyline Virtual Audio, the virtual sound card Leyline plugs in while it runs.
 ;
 ; Build (CI does this):
 ;   ISCC.exe /DAppVersion=1.2.3 /DSourceDir=<publish folder> /DOutputDir=<output folder> installer\Leyline.iss
@@ -69,9 +70,9 @@ Name: "{group}\Uninstall Leyline"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Leyline"; Filename: "{app}\Leyline.exe"; AppUserModelID: "AsterionXeity.Leyline"; Tasks: desktopicon
 
 [Run]
-; Leyline checks its driver on launch and prompts to install or update it.
+; Leyline Virtual Audio: remove the old kernel driver, install usbip-win2 if missing (Setup already runs elevated)
+Filename: "{app}\Leyline.exe"; Parameters: "--setup-audio"; StatusMsg: "Setting up Leyline Virtual Audio..."; Flags: runhidden waituntilterminated
 Filename: "{app}\Leyline.exe"; Description: "{cm:LaunchProgram,Leyline}"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-; Remove the Leyline Virtual Audio device and driver package (the uninstaller already runs elevated).
-Filename: "{app}\Leyline.exe"; Parameters: "--uninstall-driver"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveLeylineDriver"
+; usbip-win2 stays installed on uninstall: it is its own program (Apps & features), and other software may use it.
+; Leyline's sound card disappears with Leyline, since Leyline is what plugs it in.

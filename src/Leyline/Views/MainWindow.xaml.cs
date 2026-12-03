@@ -50,8 +50,7 @@ public sealed partial class MainWindow : Window
         _vm = vm;
         RootGrid.DataContext = _vm;
 
-        // Driver setup prompt: only on first run, after an update that ships a newer driver, or when the
-        // driver is not running.
+        // Setup prompt: only while usbip-win2 is missing or Leyline's old kernel driver is still installed
         if (!_vm.DriverNeedsAttention)
         {
             StartupDriverPromptOverlay.Visibility = Visibility.Collapsed;

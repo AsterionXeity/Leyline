@@ -4,6 +4,7 @@ using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using Leyline.Models;
 using Leyline.Services;
+using Leyline.VirtualAudio;
 
 namespace Leyline.Audio;
 
@@ -86,16 +87,19 @@ public sealed class ChannelStripProcessor : IDisposable
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(Model.DeviceId))
+            if (!string.IsNullOrWhiteSpace(Model.CableId) && !string.IsNullOrWhiteSpace(Model.DeviceId))
             {
+                // Leyline cable: apps are routed to its playback device (once Windows has created it, DeviceId);
+                // the channel reads what they play straight from the cable.
+                if (!string.IsNullOrWhiteSpace(Model.DeviceId))
+                    RouteAssignedAppsToVirtualDevice(Model.DeviceId);
+                StartCableCapture();
+            }
+            else if (!string.IsNullOrWhiteSpace(Model.DeviceId))
+            {
+                // Other virtual devices: loopback-capture the playback endpoint
                 RouteAssignedAppsToVirtualDevice(Model.DeviceId);
-
-                // Leyline cable: apps play into the cable's playback side; record its recording side.
-                // Other virtual devices: loopback-capture the playback endpoint.
-                if (!string.IsNullOrWhiteSpace(Model.CableId))
-                    StartCableCapture();
-                else
-                    StartVirtualBusLoopbackCapture();
+                StartVirtualBusLoopbackCapture();
             }
 
             // Fallback path: If no virtual playback device is assigned/active on this channel, use per-process loopback capture
@@ -154,23 +158,21 @@ public sealed class ChannelStripProcessor : IDisposable
             return;
         }
 
-        string? captureId = LeylineCableService.FindEndpointId(Model.CableId, DataFlow.Capture);
-        if (captureId == null)
+        var cable = LeylineCableService.GetCable(Model.CableId);
+        if (cable == null)
         {
-            Model.StatusText = "Cable not connected";
+            Model.StatusText = "Cable not available";
             return;
         }
 
-        using var enumerator = new MMDeviceEnumerator();
-        var device = enumerator.GetDevice(captureId);
         Model.DeviceName = $"{LeylineCableService.Find(Model.CableId)?.DisplayName ?? Model.CableId} ({LeylineDriverService.DeviceName})";
 
-        var capture = new WasapiCapture(device, true, 20);
-        capture.DataAvailable += OnCaptureDataAvailable;
-        capture.RecordingStopped += OnCaptureStopped;
-        _captureDevice = capture;
-        capture.StartRecording();
-        Model.StatusText = "Routing Active";
+        var reader = new CableReader(cable);
+        reader.DataAvailable += OnCaptureDataAvailable;
+        reader.RecordingStopped += OnCaptureStopped;
+        _captureDevice = reader;
+        reader.StartRecording();
+        Model.StatusText = string.IsNullOrWhiteSpace(Model.DeviceId) ? "Waiting for Leyline's audio devices" : "Routing Active";
     }
 
     private void StartVirtualBusLoopbackCapture()

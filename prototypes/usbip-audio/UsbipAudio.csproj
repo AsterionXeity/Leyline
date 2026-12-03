@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Leyline\VirtualAudio\VirtualCable.cs" Link="VirtualAudio\VirtualCable.cs" />
+    <Compile Include="..\..\src\Leyline\VirtualAudio\UsbAudioDevice.cs" Link="VirtualAudio\UsbAudioDevice.cs" />
+    <Compile Include="..\..\src\Leyline\VirtualAudio\UsbIpServer.cs" Link="VirtualAudio\UsbIpServer.cs" />
+    <Compile Include="..\..\src\Leyline\VirtualAudio\EndpointNames.cs" Link="VirtualAudio\EndpointNames.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+</Project>
