@@ -32,21 +32,13 @@ public partial class App : Application
             return;
         }
 
-        // 2. Elevated driver install / removal (Leyline re-launches itself with these; see LeylineDriverService)
-        if (cliArgs.Contains("--install-driver", StringComparer.OrdinalIgnoreCase))
+        // 2. Elevated setup of Leyline's audio devices: removes the old kernel driver and installs usbip-win2
+        //    (the installer and LeylineDriverService run this)
+        if (cliArgs.Contains("--setup-audio", StringComparer.OrdinalIgnoreCase))
         {
-            LeylineDriverService.Log("--install-driver: started");
-            bool ok = LeylineDriverService.InstallElevated(out string installMessage);
-            LeylineDriverService.Log($"--install-driver: {(ok ? "ok" : "FAILED")} - {installMessage}");
-            Environment.Exit(ok ? 0 : 1);
-            return;
-        }
-
-        if (cliArgs.Contains("--uninstall-driver", StringComparer.OrdinalIgnoreCase))
-        {
-            LeylineDriverService.Log("--uninstall-driver: started");
-            bool ok = LeylineDriverService.UninstallElevated(out string uninstallMessage);
-            LeylineDriverService.Log($"--uninstall-driver: {(ok ? "ok" : "FAILED")} - {uninstallMessage}");
+            LeylineDriverService.Log("--setup-audio: started");
+            bool ok = LeylineDriverService.SetupElevated(out string message);
+            LeylineDriverService.Log($"--setup-audio: {(ok ? "ok" : "FAILED")} - {message}");
             Environment.Exit(ok ? 0 : 1);
             return;
         }
@@ -65,6 +57,11 @@ public partial class App : Application
 
         // Before the view model, whose startup plugin scan can report progress
         NotificationService.Initialize();
+
+        // Leyline's virtual sound card: its cables run from now on; Windows sees the devices a few seconds later
+        // (unless Leyline's old kernel driver is still installed, which the driver setup prompt removes first)
+        if (LeylineDriverService.GetState() == LeylineDriverState.Installed)
+            LeylineCableService.Host.Start();
 
         var vm = new MainViewModel();
         NotificationService.IsEnabled = () => vm.Config.ShowNotifications;

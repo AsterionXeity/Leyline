@@ -22,8 +22,13 @@ public sealed class VirtualCable(string name, CableDirection direction)
     public string Name { get; set; } = name;
     public CableDirection Direction { get; } = direction;
 
-    /// <summary>Consumer lag behind the producer, in milliseconds (tuned by measurement; 15 ms had no dropouts).</summary>
-    public int LagMs { get; set; } = 15;
+    /// <summary>
+    /// Consumer lag behind the producer, in milliseconds (tuned by measurement). Windows sends and fetches 10 ms of
+    /// USB audio at a time, so the side facing Windows needs 10 ms plus margin: playback cables get their audio in
+    /// 10 ms bursts (15 ms had no dropouts, 10 gapped); recording cables are written in small steady blocks by
+    /// Leyline and read 10 ms at once.
+    /// </summary>
+    public int LagMs { get; set; } = direction == CableDirection.Capture ? 13 : 15;
 
     public long Underruns { get; private set; }
 

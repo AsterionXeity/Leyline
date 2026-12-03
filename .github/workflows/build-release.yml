@@ -1,6 +1,6 @@
 name: Build & Publish Leyline Release
 
-# Every run builds the driver, the app and Leyline-Setup.exe and uploads them as a workflow artifact.
+# Every run builds the app and Leyline-Setup.exe and uploads them as a workflow artifact.
 # A GitHub release is published only for a version, each in its own release that is never overwritten:
 #   - push a tag:  git tag v2.0.1 && git push origin v2.0.1
 #   - or Actions > Build & Publish Leyline Release > Run workflow, with "version" filled in (creates the tag)
@@ -27,7 +27,6 @@ permissions:
 jobs:
   build-and-release:
     name: Build Windows x64 Release
-    # Visual Studio 2026: the WDK NuGet package (10.0.28000) only ships build tasks for VS 18.
     runs-on: windows-2025
 
     steps:
@@ -71,30 +70,29 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "Release v${{ steps.version.outputs.version }} already exists. Publish a new version number instead." }
           $global:LASTEXITCODE = 0
 
-      # ---- Leyline Virtual Audio driver --------------------------------------------------------------
-      - name: Restore WDK NuGet packages
-        run: nuget restore driver/LeylineVAD/packages.config -PackagesDirectory driver/LeylineVAD/packages
-
-      - name: Build driver
+      # ---- usbip-win2 (Leyline's virtual sound card runs on its Microsoft-signed driver) -----------------
+      - name: Download the usbip-win2 installer
         shell: pwsh
-        run: ./driver/LeylineVAD/Build-Driver.ps1 -Configuration Release
+        env:
+          USBIP_VERSION: "0.9.8.1"
+          USBIP_SHA256: "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
+        run: |
+          New-Item -ItemType Directory -Force redist | Out-Null
+          $file = "redist/USBip-$env:USBIP_VERSION-x64.exe"
+          Invoke-WebRequest "https://github.com/vadimgrn/usbip-win2/releases/download/v.$env:USBIP_VERSION/USBip-$env:USBIP_VERSION-x64.exe" -OutFile $file
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          if ($hash -ne $env:USBIP_SHA256) { throw "usbip-win2 installer hash $hash does not match the pinned $env:USBIP_SHA256." }
 
-      - name: Package and test-sign driver
-        shell: pwsh
-        run: ./driver/LeylineVAD/Package-Driver.ps1 -Configuration Release
-
-      # ---- App (bundles driver\LeylineVAD\out\Release into its Driver\ folder) -------------------------
+      # ---- App (bundles redist\USBip-*-x64.exe into its Redist\ folder) ----------------------------------
       - name: Publish Leyline (WinUI 3 win-x64 Release)
         run: dotnet publish src/Leyline/Leyline.csproj -c Release -p:Platform=x64 -p:Version=${{ steps.version.outputs.version }} -o dist/Leyline/publish
 
-      - name: Check bundled driver package
+      - name: Check bundled usbip-win2 installer
         shell: pwsh
         run: |
-          $driver = "dist/Leyline/publish/Driver"
-          foreach ($file in "LeylineVAD.inf", "LeylineVAD.sys", "leylinevad.cat", "LeylineTestCert.cer") {
-            if (-not (Test-Path (Join-Path $driver $file))) { throw "Missing $file in the published Driver folder." }
+          if (-not (Get-ChildItem "dist/Leyline/publish/Redist" -Filter "usbip-win2-setup.exe" -ErrorAction SilentlyContinue)) {
+            throw "The usbip-win2 installer is missing from the published Redist folder."
           }
-          Select-String -Path "$driver/LeylineVAD.inf" -Pattern "DriverVer" | Select-Object -First 1
 
       # ---- Installer ----------------------------------------------------------------------------------
       - name: Build Leyline-Setup.exe
@@ -132,14 +130,12 @@ jobs:
             Built by GitHub Actions from commit `${{ github.sha }}`.
 
             ### Install
-            1. Run **`Leyline-Setup.exe`**.
-            2. On first launch, Leyline asks to install its virtual audio driver (one administrator approval).
-               When an update ships a newer driver, Leyline asks again to update it.
+            Run **`Leyline-Setup.exe`**. It also installs [usbip-win2](https://github.com/vadimgrn/usbip-win2), whose
+            Microsoft-signed driver runs Leyline Virtual Audio (System, Game, Browser, Music, Voice Chat, Stream Mix and
+            Microphone devices). No test signing is needed. The devices exist while Leyline runs.
 
-            The driver is currently **test-signed**: Windows loads it only with test signing on.
-            Run `bcdedit /set testsigning on` in an administrator terminal and reboot before installing the driver.
-
-            `Leyline-win-x64-portable.zip` contains the same files without an installer.
+            `Leyline-win-x64-portable.zip` contains the same files without an installer; Leyline offers to install
+            usbip-win2 on first launch (one administrator approval).
           files: |
             dist/Leyline-Setup.exe
             dist/Leyline-win-x64-portable.zip

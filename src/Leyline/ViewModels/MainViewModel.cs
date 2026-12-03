@@ -37,8 +37,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isRecordingStream;
     private bool _isDriverBranded;
     private bool _driverNeedsAttention;
-    private string _driverActionText = "Install Leyline Virtual Audio Driver (UAC)";
-    private string _driverStatusText = "Checking Leyline Virtual Audio Driver...";
+    private string _driverActionText = "Install Leyline Virtual Audio (UAC)";
+    private string _driverStatusText = "Checking Leyline Virtual Audio...";
     private int _selectedTabIndex;
     private int _listeningMixIndex;
     private bool _isSettingsOpen;
@@ -652,7 +652,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Engine.RemoveChannel(ch.Id);
                 Channels.Remove(ch);
                 Config.Channels.Remove(ch);
-                ReleaseCableIfUnused(ch);
                 if (SelectedConfigChannel == ch)
                     IsChannelConfigModalOpen = false;
                 SaveConfig();
@@ -670,7 +669,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 Engine.RemoveChannel(ch.Id);
                 Channels.Remove(ch);
                 Config.Channels.Remove(ch);
-                ReleaseCableIfUnused(ch);
                 SaveConfig();
                 StatusBannerText = $"Removed channel '{ch.Name}'.";
             }
@@ -876,6 +874,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         });
 
         RefreshAudioDevices();
+        LeylineCableService.Host.EndpointsChanged += OnCableEndpointsChanged;
         ConnectMixOutputCables();
         InitializeChannels();
         ApplyAllMixExtraOutputs();
@@ -1052,9 +1051,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Binds a channel to its Leyline cable: connects the cable and points DeviceId at the cable's playback
-    /// endpoint, where the channel's apps are routed. Channels without a cable (or without the driver) fall back
-    /// to per-app capture.
+    /// Binds a channel to its Leyline cable: the channel reads the cable, and DeviceId is the cable's playback
+    /// device, where the channel's apps are routed. Channels without a cable fall back to per-app capture.
     /// </summary>
     private void EnsureChannelBoundToCable(ChannelStripModel channel)
     {
@@ -1078,17 +1076,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var (renderId, _) = LeylineCableService.ConnectAndResolve(cable.Id);
-        if (renderId != null)
-        {
-            channel.DeviceId = renderId;
-            channel.DeviceName = $"{cable.DisplayName} ({LeylineDriverService.DeviceName})";
-        }
-        else
-        {
-            channel.DeviceId = string.Empty;
-            channel.DeviceName = "Leyline driver not running (Direct App Capture)";
-        }
+        // The channel reads the cable itself; DeviceId (its playback device, where its apps are routed) appears once
+        // Windows has created the cable's device (OnCableEndpointsChanged binds again then)
+        channel.DeviceId = LeylineCableService.FindEndpointId(cable.Id) ?? string.Empty;
+        channel.DeviceName = $"{cable.DisplayName} ({LeylineDriverService.DeviceName})";
     }
 
     private static string? GuessCableForChannel(string name)
@@ -1103,27 +1094,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return null;
     }
 
-    /// <summary>Disconnects a removed channel's cable when no other channel uses it.</summary>
-    private void ReleaseCableIfUnused(ChannelStripModel removed)
-    {
-        if (string.IsNullOrWhiteSpace(removed.CableId))
-            return;
-
-        if (!Channels.Any(c => c != removed && c.CableId.Equals(removed.CableId, StringComparison.OrdinalIgnoreCase)))
-            LeylineCableService.SetConnected(removed.CableId, false);
-    }
-
     /// <summary>
-    /// Connects the mix output cables: the Stream Mix plays into "Stream Mix" (for OBS) unless another Stream
+    /// Points the mixes at their cables: the Stream Mix plays into "Stream Mix" (for OBS) unless another Stream
     /// output is chosen, and the Mic Rec mix plays into "Microphone" (for Discord and other voice apps).
     /// </summary>
     private void ConnectMixOutputCables()
     {
-        var (streamRender, _) = LeylineCableService.ConnectAndResolve(LeylineCableService.StreamMixCableId);
-        Engine.SetStreamMixCableDevice(streamRender);
+        Engine.SetStreamMixCableDevice(LeylineCableService.CableDeviceId(LeylineCableService.StreamMixCableId));
+        Engine.SetMicRecOutputDevice(LeylineCableService.CableDeviceId(LeylineCableService.MicrophoneCableId));
+    }
 
-        var (micRender, _) = LeylineCableService.ConnectAndResolve(LeylineCableService.MicrophoneCableId);
-        Engine.SetMicRecOutputDevice(micRender);
+    // Windows created (or removed) the cables' devices: route each channel's apps to its cable again
+    private void OnCableEndpointsChanged()
+    {
+        _dispatcherQueue?.TryEnqueue(() =>
+        {
+            RefreshAudioDevices();
+            BindAllChannelsToCables();
+            RefreshDriverStatus();
+            SaveConfig();
+        });
     }
 
     public void ChangeChannelDevice(ChannelStripModel channel, string? newDeviceId)
@@ -1508,62 +1498,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public void RefreshDriverStatus()
     {
         var state = LeylineDriverService.GetState();
-        bool running = state != LeylineDriverState.NotInstalled && LeylineCableService.IsDriverRunning();
-        bool testSigning = LeylineDriverService.IsTestSigningEnabled();
-        Version? installed = LeylineDriverService.InstalledDriverVersion;
-        Version? bundled = LeylineDriverService.BundledDriverVersion;
+        bool running = LeylineCableService.IsDriverRunning();
 
         IsDriverBranded = running;
-        DriverNeedsAttention = state is LeylineDriverState.NotInstalled or LeylineDriverState.UpdateAvailable ||
-                               (state == LeylineDriverState.Installed && !running);
+        DriverNeedsAttention = state != LeylineDriverState.Installed;
 
-        DriverActionText = state == LeylineDriverState.UpdateAvailable
-            ? $"Update Leyline Virtual Audio Driver to {bundled} (UAC)"
-            : "Install Leyline Virtual Audio Driver (UAC)";
+        DriverActionText = state == LeylineDriverState.OldDriverPresent
+            ? "Remove the old driver and set up Leyline Virtual Audio (UAC)"
+            : "Install Leyline Virtual Audio (UAC)";
 
         DriverStatusText = state switch
         {
             LeylineDriverState.NotBundled =>
-                "No driver package next to Leyline.exe • Build it with driver\\LeylineVAD\\Build-Driver.ps1 and Package-Driver.ps1",
-            LeylineDriverState.NotInstalled when !testSigning =>
-                "Not installed • Windows test signing is off: run 'bcdedit /set testsigning on' as administrator and reboot first",
+                "usbip-win2 is not installed • Install it from github.com/vadimgrn/usbip-win2 for Leyline's audio devices",
             LeylineDriverState.NotInstalled =>
-                "Not installed • Install it to create Leyline's virtual audio cables",
-            LeylineDriverState.UpdateAvailable =>
-                $"Update available: driver {installed} installed, {bundled} included with this version of Leyline",
-            _ when !running && !testSigning =>
-                $"Driver {installed} installed but not running • Windows test signing is off: run 'bcdedit /set testsigning on' as administrator and reboot",
+                "Not installed • Installs usbip-win2 (Microsoft-signed), which Leyline's audio devices run on",
+            LeylineDriverState.OldDriverPresent =>
+                "Leyline's old test-signed driver is still installed • Remove it before Leyline sets up its new devices",
             _ when !running =>
-                $"Driver {installed} installed but not running • Try reinstalling it",
+                "Starting Leyline's audio devices...",
             _ =>
-                $"Leyline Virtual Audio {installed} active • {LeylineCableService.Cables.Count(c => LeylineCableService.IsConnected(c.Id) == true)} of {LeylineCableService.Cables.Count} cables connected"
+                $"{LeylineDriverService.DeviceName} active • {LeylineCableService.Cables.Count} cables"
         };
     }
 
     private void ExecuteDriverAction(bool install)
     {
-        if (install && !LeylineDriverService.IsTestSigningEnabled())
+        if (!install)
         {
-            StatusBannerText = "Leyline's driver is test-signed: run 'bcdedit /set testsigning on' as administrator, reboot, then install it.";
+            // "Reconnect": unplug and plug in Leyline's sound card again
+            StatusBannerText = "Reconnecting Leyline's audio devices...";
+            LeylineCableService.Host.Stop();
+            LeylineCableService.Host.Start();
             RefreshDriverStatus();
             return;
         }
 
-        StatusBannerText = install
-            ? "Installing Leyline Virtual Audio Driver (accept the administrator prompt)..."
-            : "Removing Leyline Virtual Audio Driver (accept the administrator prompt)...";
-
-        if (LeylineDriverService.RunElevatedDriverAction(install, out string msg))
-        {
-            RefreshAudioDevices();
-            if (install)
-            {
-                ConnectMixOutputCables();
-                BindAllChannelsToCables();
-            }
-            RefreshAudioDevices();
-            SaveConfig();
-        }
+        StatusBannerText = "Setting up Leyline Virtual Audio (accept the administrator prompt)...";
+        if (LeylineDriverService.RunElevatedSetup(out string msg))
+            LeylineCableService.Host.Start();
 
         RefreshDriverStatus();
         StatusBannerText = msg;
@@ -1665,5 +1638,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SaveConfig();
         Tray.Dispose();
         Engine.Dispose();
+        LeylineCableService.Host.EndpointsChanged -= OnCableEndpointsChanged;
+        LeylineCableService.Host.Stop();
     }
 }

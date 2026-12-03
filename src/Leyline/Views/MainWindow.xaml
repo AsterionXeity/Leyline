@@ -854,8 +854,9 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button Content="⚡ Install Leyline Virtual Driver (UAC)" Style="{StaticResource MatPrimaryBtn}"
-                                    Command="{Binding ProvisionDriverCommand}"/>
+                            <Button Content="{Binding DriverActionText}" Style="{StaticResource MatPrimaryBtn}"
+                                    Command="{Binding ProvisionDriverCommand}"
+                                    Visibility="{Binding DriverNeedsAttention, Converter={StaticResource BoolToVis}}"/>
                             <Button Content="Refresh Audio Flow" Style="{StaticResource MatBtn}" Command="{Binding RefreshAppsCommand}"/>
                         </StackPanel>
                     </Grid>
@@ -1808,17 +1809,18 @@
                             <!-- SETTINGS TAB 1: AUDIO DEVICES & STANDALONE LEYLINE DRIVER -->
                             <ScrollViewer x:Name="SettingsDevicesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
-                                    <TextBlock Text="Leyline Virtual Audio Driver" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,8"/>
-                                    <TextBlock Text="Creates Leyline's own independent WDM/WaveRT virtual audio endpoints (Elgato drivers are strictly excluded)."
-                                               FontSize="12.5" Foreground="{ThemeResource TextMutedBrush}" Margin="0,0,0,14"/>
+                                    <TextBlock Text="Leyline Virtual Audio" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="Leyline's virtual sound card: one device per channel (System, Game, Browser, Music, Voice Chat) plus Stream Mix and Microphone. It runs on usbip-win2, whose Microsoft-signed driver needs no test signing, and exists while Leyline runs."
+                                               FontSize="12.5" Foreground="{ThemeResource TextMutedBrush}" Margin="0,0,0,14" TextWrapping="Wrap"/>
 
                                     <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="18" Margin="0,0,0,16">
                                         <StackPanel>
                                             <TextBlock Text="{Binding DriverStatusText}" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,0,0,12"/>
                                             <StackPanel Orientation="Horizontal" Spacing="10">
-                                                <Button Content="⚡ Install Leyline Virtual Audio Driver (UAC)" Style="{StaticResource MatPrimaryBtn}"
-                                                        Command="{Binding ProvisionDriverCommand}"/>
-                                                <Button Content="Uninstall Leyline Virtual Devices" Style="{StaticResource MatBtn}"
+                                                <Button Content="{Binding DriverActionText}" Style="{StaticResource MatPrimaryBtn}"
+                                                        Command="{Binding ProvisionDriverCommand}"
+                                                        Visibility="{Binding DriverNeedsAttention, Converter={StaticResource BoolToVis}}"/>
+                                                <Button Content="Reconnect devices" Style="{StaticResource MatBtn}"
                                                         Command="{Binding RestoreDriverCommand}"/>
                                             </StackPanel>
                                         </StackPanel>
@@ -2130,24 +2132,24 @@
                         </Border>
 
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Leyline Virtual Audio Driver Setup" FontSize="21" FontWeight="Bold"
+                            <TextBlock Text="Leyline Virtual Audio Setup" FontSize="21" FontWeight="Bold"
                                        Foreground="{ThemeResource TextPrimaryBrush}"/>
-                            <TextBlock Text="Required for standalone virtual audio routing buses" FontSize="12.5"
+                            <TextBlock Text="Leyline's audio devices for your apps, OBS and Discord" FontSize="12.5"
                                        Foreground="{ThemeResource TextMutedBrush}" Margin="0,2,0,0"/>
                         </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Text="Leyline routes audio through its own virtual audio driver: one virtual cable per channel (System, Game, Browser, Music, Voice Chat) plus Stream Mix for OBS and Microphone for Discord. Install it now, or update it when a new version of Leyline includes a newer driver."
+                    <TextBlock Text="Leyline adds a virtual sound card with a device per channel (System, Game, Browser, Music, Voice Chat), plus Stream Mix for OBS and Microphone for Discord. It runs on usbip-win2, a free Microsoft-signed driver, so no test signing is needed. Setup takes one administrator approval."
                                FontSize="13" Foreground="{ThemeResource TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="20"/>
 
                     <!-- Live Driver Status Card -->
                     <Border Background="{ThemeResource BgCardBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1"
                             CornerRadius="10" Padding="16,14">
                         <StackPanel Spacing="6">
-                            <TextBlock Text="CURRENT DRIVER STATUS" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
+                            <TextBlock Text="CURRENT STATUS" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
                             <TextBlock Text="{Binding DriverStatusText}" FontSize="13" FontWeight="SemiBold"
                                        Foreground="{ThemeResource TextPrimaryBrush}" TextWrapping="Wrap"/>
-                            <TextBlock Text="• Cables appear in Windows as e.g. System (Leyline Virtual Audio) and show as Disconnected until a channel uses them"
+                            <TextBlock Text="• Devices appear in Windows as e.g. System (Leyline Virtual Audio) while Leyline runs"
                                        FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}"/>
                             <TextBlock Text="• Direct Per-App WASAPI Loopback Capture also works even if you skip driver installation"
                                        FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}"/>
@@ -2171,7 +2173,7 @@
                             </Grid.ColumnDefinitions>
                             <Button Grid.Column="0" Content="Continue to Main Screen →" HorizontalAlignment="Stretch" Padding="14,9"
                                     Style="{StaticResource MatBtn}" Click="StartupContinueToMainScreen_Click"/>
-                            <Button Grid.Column="1" Content="Uninstall Driver" Padding="14,9"
+                            <Button Grid.Column="1" Content="Reconnect devices" Padding="14,9"
                                     Style="{StaticResource MatBtn}" Command="{Binding RestoreDriverCommand}"/>
                         </Grid>
                     </StackPanel>

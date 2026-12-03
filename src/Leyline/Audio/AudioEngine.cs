@@ -3,6 +3,8 @@ using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using Leyline.Models;
+using Leyline.Services;
+using Leyline.VirtualAudio;
 
 namespace Leyline.Audio;
 
@@ -30,8 +32,8 @@ public sealed class AudioEngine : IDisposable
     private readonly MasterBusSampleProvider _micRecMasterProvider;
 
     private WasapiOut? _monitorOut;
-    private WasapiOut? _streamOut;
-    private WasapiOut? _micRecOut;
+    private IWavePlayer? _streamOut;     // a Windows device, or a Leyline cable (CableOutput)
+    private IWavePlayer? _micRecOut;
 
     // The monitor's copy of the mix it plays, when that mix already has its own output (see GetMonitorSource)
     private (MasterBusSampleProvider Mix, BufferedWaveProvider Tap)? _monitorTap;
@@ -286,21 +288,7 @@ public sealed class AudioEngine : IDisposable
 
             if (!string.IsNullOrWhiteSpace(deviceId))
             {
-                try
-                {
-                    using var enumerator = new MMDeviceEnumerator();
-                    var target = enumerator.GetDevice(deviceId);
-                    if (target != null && target.State == DeviceState.Active && target.DataFlow == DataFlow.Render)
-                    {
-                        _micRecOut = new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs);
-                        _micRecOut.Init(_micRecMasterProvider);
-                        _micRecOut.Play();
-                    }
-                }
-                catch
-                {
-                    _micRecOut = null;
-                }
+                _micRecOut = CreateMixOutput(deviceId, _micRecMasterProvider);
             }
 
             RestartChannelsOnDevices(previousId, _currentMicRecDeviceId);
@@ -453,20 +441,38 @@ public sealed class AudioEngine : IDisposable
                 return;
             }
 
-            try
+            _streamOut = CreateMixOutput(deviceId, _streamMasterProvider);
+        }
+    }
+
+    /// <summary>
+    /// Plays a mix into a Leyline cable (a cable device ID, see LeylineCableService.CableDeviceId) or a Windows
+    /// playback device. Null when the device is missing or fails to open.
+    /// </summary>
+    private static IWavePlayer? CreateMixOutput(string deviceId, ISampleProvider mix)
+    {
+        try
+        {
+            IWavePlayer output;
+            if (LeylineCableService.TryGetCable(deviceId, out var cable))
+            {
+                output = new CableOutput(cable);
+            }
+            else
             {
                 using var enumerator = new MMDeviceEnumerator();
                 var target = enumerator.GetDevice(deviceId);
-                if (target != null && target.State == DeviceState.Active && target.DataFlow == DataFlow.Render)
-                {
-                    _streamOut = new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs);
-                    _streamOut.Init(_streamMasterProvider);
-                    _streamOut.Play();
-                }
+                if (target == null || target.State != DeviceState.Active || target.DataFlow != DataFlow.Render)
+                    return null;
+                output = new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs);
             }
-            catch
-            {
-            }
+            output.Init(mix);
+            output.Play();
+            return output;
+        }
+        catch
+        {
+            return null;
         }
     }
 
