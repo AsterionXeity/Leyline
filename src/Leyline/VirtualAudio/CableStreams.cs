@@ -24,6 +24,7 @@ public sealed class CableReader(VirtualCable cable) : IWaveIn
     public void StartRecording()
     {
         if (_running) return;
+        cable.ResetConsumer();
         _running = true;
         _thread = new Thread(Run) { IsBackground = true, Priority = ThreadPriority.Highest, Name = $"leyline-cable-in {cable.Name}" };
         _thread.Start();
