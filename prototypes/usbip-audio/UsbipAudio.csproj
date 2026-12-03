@@ -11,5 +11,9 @@
     <Compile Include="..\..\src\Leyline\VirtualAudio\VirtualCable.cs" Link="VirtualAudio\VirtualCable.cs" />
     <Compile Include="..\..\src\Leyline\VirtualAudio\UsbAudioDevice.cs" Link="VirtualAudio\UsbAudioDevice.cs" />
     <Compile Include="..\..\src\Leyline\VirtualAudio\UsbIpServer.cs" Link="VirtualAudio\UsbIpServer.cs" />
+    <Compile Include="..\..\src\Leyline\VirtualAudio\EndpointNames.cs" Link="VirtualAudio\EndpointNames.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 </Project>

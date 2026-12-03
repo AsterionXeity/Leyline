@@ -62,4 +62,19 @@ if (loop)
     Console.WriteLine($"looping {src.Name} -> {dst.Name}");
 }
 
+// Name the endpoints after their cables once Windows has created them (and again after each re-attach)
+new Thread(() =>
+{
+    while (true)
+    {
+        try
+        {
+            int renamed = EndpointNames.Apply(cables);
+            if (renamed > 0) Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} renamed {renamed} endpoint(s)");
+        }
+        catch (Exception ex) { Console.WriteLine($"rename failed: {ex.Message}"); }
+        Thread.Sleep(2000);
+    }
+}) { IsBackground = true }.Start();
+
 Thread.Sleep(Timeout.Infinite);

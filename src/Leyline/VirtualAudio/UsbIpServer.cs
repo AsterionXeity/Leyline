@@ -79,6 +79,18 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
             log($"imported {busid}");
 
             _scheduler.Start(Complete);
+            try
+            {
+                Serve();
+            }
+            finally
+            {
+                _scheduler.Stop();
+            }
+        }
+
+        void Serve()
+        {
             while (true)
             {
                 var hdr = ReadExact(48);
@@ -156,6 +168,18 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
 
         // An isochronous URB is due (the scheduler paces them at one packet per millisecond per endpoint)
         void Complete(Urb u)
+        {
+            try
+            {
+                CompleteUrb(u);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
+            {
+                // Connection closed (device detached): the session's read loop ends it
+            }
+        }
+
+        void CompleteUrb(Urb u)
         {
             var desc = new byte[u.Packets * 16];
             int total = 0;
@@ -247,6 +271,7 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
         readonly Dictionary<byte, double> _nextFree = new();
         readonly Stopwatch _clock = Stopwatch.StartNew();
         Action<Urb>? _complete;
+        volatile bool _stopped;
 
         [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
 
@@ -255,6 +280,12 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
             _complete = complete;
             timeBeginPeriod(1);
             new Thread(Loop) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "leyline-iso" }.Start();
+        }
+
+        public void Stop()
+        {
+            _stopped = true;
+            lock (_lock) _queue.Clear();
         }
 
         public void Queue(Urb u)
@@ -284,7 +315,7 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
 
         void Loop()
         {
-            while (true)
+            while (!_stopped)
             {
                 Urb? next = null;
                 lock (_lock)

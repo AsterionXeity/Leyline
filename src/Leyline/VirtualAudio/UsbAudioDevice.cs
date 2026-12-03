@@ -31,7 +31,9 @@ public sealed class UsbAudioDevice
     public int? CableForEndpoint(byte ep) => _endpointToCable.TryGetValue(ep, out int i) ? i : null;
     public int? CableForInterface(byte iface) => _interfaceToCable.TryGetValue(iface, out int i) ? i : null;
 
-    public UsbAudioDevice(IReadOnlyList<VirtualCable> cables, string serial = "LEYLINE-VA-1")
+    // Windows remembers a device by its serial number, including the name it picked at first install, so keep this
+    // fixed once released ("LEYLINE-VA-1" was the test device, installed while the old driver still had this name)
+    public UsbAudioDevice(IReadOnlyList<VirtualCable> cables, string serial = "LEYLINE-AUDIO-1")
     {
         Cables = cables;
 
