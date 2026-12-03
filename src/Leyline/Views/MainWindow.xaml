@@ -2180,5 +2180,64 @@
                 </StackPanel>
             </Border>
         </Grid>
+
+        <!-- ================================================================== -->
+        <!-- FIRST-START SETUP WIZARD (filled in by MainWindow.SetupWizard.cs)  -->
+        <!-- ================================================================== -->
+        <Grid x:Name="SetupWizardOverlay" Grid.Row="1" Background="{ThemeResource BgWindowBrush}" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                <StackPanel MaxWidth="760" Margin="40,36,40,24" HorizontalAlignment="Stretch">
+                    <TextBlock x:Name="SetupWizardStepText" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,0,0,6"/>
+                    <TextBlock x:Name="SetupWizardTitle" FontSize="30" FontWeight="Bold" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextPrimaryBrush}"/>
+                    <TextBlock x:Name="SetupWizardSubtitle" FontSize="13.5" TextWrapping="Wrap" Margin="0,8,0,22"
+                               Foreground="{ThemeResource TextMutedBrush}"/>
+                    <StackPanel x:Name="SetupWizardBody" Spacing="6"/>
+                </StackPanel>
+            </ScrollViewer>
+            <Border Grid.Row="1" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="40,14">
+                <Grid MaxWidth="760">
+                    <HyperlinkButton x:Name="SetupWizardLaterButton" Content="Finish later" Padding="0"
+                                     HorizontalAlignment="Left" VerticalAlignment="Center" Click="SetupWizardLater_Click"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                        <Button x:Name="SetupWizardBackButton" Content="Back" Style="{StaticResource MatBtn}" Padding="18,9"
+                                Click="SetupWizardBack_Click"/>
+                        <Button x:Name="SetupWizardNextButton" Content="Next" Style="{StaticResource MatPrimaryBtn}" Padding="22,9"
+                                Click="SetupWizardNext_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Per-channel app picker -->
+            <Grid x:Name="SetupAppPickerOverlay" Grid.RowSpan="2" Background="#99000000" Visibility="Collapsed">
+                <Border Width="520" MaxHeight="620" Background="{ThemeResource BgModalBrush}" CornerRadius="14"
+                        BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" Padding="26,22"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="SetupAppPickerTitle" FontSize="20" FontWeight="Bold" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,12"/>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="SetupAppPickerList" Spacing="2"/>
+                        </ScrollViewer>
+                        <TextBlock Grid.Row="2" TextWrapping="Wrap" FontSize="12" Margin="0,14,0,0"
+                                   Foreground="{ThemeResource TextMutedBrush}"
+                                   Text="Leyline remembers these apps and sends them to this channel again each time they open."/>
+                        <Button Grid.Row="3" Content="Done" Style="{StaticResource MatPrimaryBtn}" Padding="22,9"
+                                HorizontalAlignment="Right" Margin="0,16,0,0" Click="SetupAppPickerDone_Click"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
     </Grid>
 </Window>

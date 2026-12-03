@@ -58,6 +58,33 @@ public static class EndpointNames
         return renamed;
     }
 
+    /// <summary>
+    /// Makes an endpoint Windows' default device: for everything (console and multimedia) or, with
+    /// <paramref name="communications"/>, for voice apps only.
+    /// </summary>
+    public static bool SetDefault(string endpointId, bool communications)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
+            try
+            {
+                if (communications)
+                    return policy.SetDefaultEndpoint(endpointId, 2) == 0;          // eCommunications
+                return policy.SetDefaultEndpoint(endpointId, 0) == 0 &&             // eConsole
+                       policy.SetDefaultEndpoint(endpointId, 1) == 0;               // eMultimedia
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(policy);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     static bool SetEndpointName(string endpointId, string name)
     {
         var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
@@ -110,7 +137,7 @@ public static class EndpointNames
         int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
         int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, out PropVariant value);
         [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, ref PropVariant value);
-        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
         int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
     }
 }

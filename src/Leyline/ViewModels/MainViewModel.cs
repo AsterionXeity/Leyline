@@ -11,7 +11,7 @@ using Leyline.Vst;
 
 namespace Leyline.ViewModels;
 
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly DispatcherQueue? _dispatcherQueue;
     private readonly ConfigAutoSaver? _autoSaver;

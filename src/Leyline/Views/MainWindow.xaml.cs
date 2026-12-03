@@ -57,6 +57,9 @@ public sealed partial class MainWindow : Window
             FullModeRootGrid.Visibility = Visibility.Visible;
         }
 
+        // First start: the setup wizard (it covers the sound card too)
+        ShowSetupWizardIfNeeded();
+
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(CustomTitleBarDragRegion);
 
