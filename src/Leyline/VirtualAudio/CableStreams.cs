@@ -100,7 +100,12 @@ public sealed class CableOutput(VirtualCable cable) : IWavePlayer
         _thread.Start();
     }
 
-    public void Stop() => _running = false;
+    public void Stop()
+    {
+        _running = false;
+        if (_thread is { } thread && thread != Thread.CurrentThread)
+            thread.Join();
+    }
 
     public void Pause() => Stop();
 
