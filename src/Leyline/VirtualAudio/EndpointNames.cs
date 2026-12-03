@@ -109,7 +109,7 @@ public static class EndpointNames
         int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
         int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
         int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, out PropVariant value);
-        int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, ref PropVariant value);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, ref PropVariant value);
         int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
         int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
     }
