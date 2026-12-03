@@ -25,12 +25,37 @@ permissions:
   contents: write
 
 jobs:
+  release_key:
+    name: Resolve release concurrency key
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.normalize.outputs.version }}
+    steps:
+      - name: Normalize release version
+        id: normalize
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="$INPUT_VERSION"
+          if [[ "$REF_TYPE" == "tag" ]]; then version="$REF_NAME"; fi
+          version="${version#"${version%%[![:space:]]*}"}"
+          version="${version%"${version##*[![:space:]]}"}"
+          while [[ "$version" == v* ]]; do version="${version#v}"; done
+          if [[ -n "$version" && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Invalid release version: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build-and-release:
     name: Build Windows x64 Release
+    needs: release_key
     runs-on: windows-2025
     # Runs for the same release version are serialized so the "release exists" check and publishing cannot race
     concurrency:
-      group: ${{ (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || '')) != '' && format('release-{0}', (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''))) || format('build-{0}', github.run_id) }}
+      group: ${{ needs.release_key.outputs.version != '' && format('release-{0}', needs.release_key.outputs.version) || format('build-{0}', github.run_id) }}
       cancel-in-progress: false
 
     steps:
