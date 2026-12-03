@@ -87,7 +87,7 @@ public sealed class ChannelStripProcessor : IDisposable
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(Model.CableId))
+            if (!string.IsNullOrWhiteSpace(Model.CableId) && !string.IsNullOrWhiteSpace(Model.DeviceId))
             {
                 // Leyline cable: apps are routed to its playback device (once Windows has created it, DeviceId);
                 // the channel reads what they play straight from the cable.
