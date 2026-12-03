@@ -29,7 +29,12 @@ public sealed class CableReader(VirtualCable cable) : IWaveIn
         _thread.Start();
     }
 
-    public void StopRecording() => _running = false;
+    public void StopRecording()
+    {
+        _running = false;
+        if (_thread is { } thread && thread != Thread.CurrentThread)
+            thread.Join();
+    }
 
     void Run()
     {

@@ -28,6 +28,10 @@ jobs:
   build-and-release:
     name: Build Windows x64 Release
     runs-on: windows-2025
+    # Runs for the same release version are serialized so the "release exists" check and publishing cannot race
+    concurrency:
+      group: ${{ (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || '')) != '' && format('release-{0}', (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''))) || format('build-{0}', github.run_id) }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout Repository
