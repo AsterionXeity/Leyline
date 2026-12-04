@@ -11,7 +11,7 @@ using Leyline.Vst;
 
 namespace Leyline.ViewModels;
 
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly DispatcherQueue? _dispatcherQueue;
     private readonly ConfigAutoSaver? _autoSaver;
@@ -79,6 +79,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<AudioDeviceInfo> CaptureDevicesWithNone { get; } = new();
     public ObservableCollection<AudioDeviceInfo> RenderDevices { get; } = new();
     public ObservableCollection<AudioDeviceInfo> RenderDevicesWithNone { get; } = new();
+
+    /// <summary>Where you listen: real playback devices (headphones, speakers), never "None" and never Leyline's own.</summary>
+    public ObservableCollection<AudioDeviceInfo> ListenDevices { get; } = new();
     public ObservableCollection<AudioDeviceInfo> VirtualDevices { get; } = new();
     public ObservableCollection<AudioDeviceInfo> VirtualDevicesWithNone { get; } = new();
 
@@ -351,6 +354,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => _selectedMonitorDevice;
         set
         {
+            if (value == null)
+                return;   // the list is being refilled
             if (SetProperty(ref _selectedMonitorDevice, value))
             {
                 string id = value?.Id ?? string.Empty;
@@ -383,7 +388,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => Engine.MonitorMasterVolume;
         set
         {
-            float clamped = Math.Clamp(value, 0f, 1f);
+            float clamped = Math.Clamp(value, 0f, Models.VolumeLimits.MaxGain);
             Engine.MonitorMasterVolume = clamped;
             Config.MonitorMasterVolume = clamped;
             OnPropertyChanged();
@@ -398,7 +403,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         get => Engine.StreamMasterVolume;
         set
         {
-            float clamped = Math.Clamp(value, 0f, 1f);
+            float clamped = Math.Clamp(value, 0f, Models.VolumeLimits.MaxGain);
             Engine.StreamMasterVolume = clamped;
             Config.StreamMasterVolume = clamped;
             OnPropertyChanged();
@@ -878,6 +883,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ConnectMixOutputCables();
         InitializeChannels();
         ApplyAllMixExtraOutputs();
+        ApplyDeviceMixes();
 
         if (_dispatcherQueue != null)
         {
@@ -921,21 +927,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (oldIndex < 0 || oldIndex >= Channels.Count || newIndex < 0 || newIndex >= Channels.Count || oldIndex == newIndex)
             return;
 
+        // Config.Channels also holds hidden channels: move by item, next to the channel it now sits before/after
+        var item = Channels[oldIndex];
+        var target = Channels[newIndex];
         Channels.Move(oldIndex, newIndex);
-        var item = Config.Channels[oldIndex];
-        Config.Channels.RemoveAt(oldIndex);
-        Config.Channels.Insert(newIndex, item);
+        Config.Channels.Remove(item);
+        int at = Config.Channels.IndexOf(target);
+        Config.Channels.Insert(newIndex > oldIndex ? at + 1 : at, item);
         SaveConfig();
     }
 
-    public void RefreshAudioDevices()
+    public void RefreshAudioDevices() => RefreshAudioDevices(AudioEngine.EnumerateDevices());
+
+    /// <summary>Fills the device lists from devices already looked up (the lookup can wait on Windows' audio service).</summary>
+    private void RefreshAudioDevices(List<AudioDeviceInfo> devices)
     {
-        var devices = AudioEngine.EnumerateDevices();
         AllDevices.Clear();
         CaptureDevices.Clear();
         CaptureDevicesWithNone.Clear();
         RenderDevices.Clear();
         RenderDevicesWithNone.Clear();
+        ListenDevices.Clear();
         VirtualDevices.Clear();
         VirtualDevicesWithNone.Clear();
 
@@ -959,6 +971,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 RenderDevices.Add(d);
                 RenderDevicesWithNone.Add(d);
+                if (!d.IsNone && !IsLeylineDevice(d))
+                    ListenDevices.Add(d);
             }
 
             if (d.IsVirtual && d.Kind != AudioEndpointKind.CaptureInput)
@@ -968,10 +982,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Do NOT auto-assign a default monitoring device if Config.MonitorOutputDeviceId is empty ("None")
-        _selectedMonitorDevice = string.IsNullOrWhiteSpace(Config.MonitorOutputDeviceId)
-            ? noneRender
-            : (RenderDevicesWithNone.FirstOrDefault(d => d.Id == Config.MonitorOutputDeviceId) ?? noneRender);
+        // You always hear the mix somewhere: the device you picked, else Windows' default playback device (when that
+        // is one of Leyline's own, the first real one). A picked device that is unplugged stays saved for when it's back.
+        var picked = ListenDevices.FirstOrDefault(d => d.Id == Config.MonitorOutputDeviceId);
+        _selectedMonitorDevice = picked
+            ?? ListenDevices.FirstOrDefault(d => d.IsDefault)
+            ?? ListenDevices.FirstOrDefault()
+            ?? noneRender;
+        if (string.IsNullOrWhiteSpace(Config.MonitorOutputDeviceId) && !_selectedMonitorDevice.IsNone)
+            Config.MonitorOutputDeviceId = _selectedMonitorDevice.Id;
         OnPropertyChanged(nameof(SelectedMonitorDevice));
 
         _selectedStreamDevice = string.IsNullOrWhiteSpace(Config.StreamOutputDeviceId)
@@ -1029,6 +1048,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Channels.Clear();
         foreach (var ch in Config.Channels)
         {
+            if (ch.IsHidden)
+                continue;   // off the mixer until an app is assigned to it
             EnsureChannelBoundToCable(ch);
             ch.NotifyAppsChanged();
             ch.NotifyFxChanged();
@@ -1102,18 +1123,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         Engine.SetStreamMixCableDevice(LeylineCableService.CableDeviceId(LeylineCableService.StreamMixCableId));
         Engine.SetMicRecOutputDevice(LeylineCableService.CableDeviceId(LeylineCableService.MicrophoneCableId));
+        Engine.SetDiscordOutputDevice(LeylineCableService.CableDeviceId(LeylineCableService.DiscordRecordCableId));
     }
 
     // Windows created (or removed) the cables' devices: route each channel's apps to its cable again
+    // Windows' audio service can take many seconds to answer while it adds the sound card's devices, so the lookup
+    // runs here in the background and the window only fills its lists once the answer is in (it froze otherwise).
+    private int _endpointRefreshVersion;
+
     private void OnCableEndpointsChanged()
     {
-        _dispatcherQueue?.TryEnqueue(() =>
+        int version = Interlocked.Increment(ref _endpointRefreshVersion);
+        Task.Run(() =>
         {
-            RefreshAudioDevices();
-            BindAllChannelsToCables();
-            RefreshDriverStatus();
-            SaveConfig();
+            var devices = AudioEngine.EnumerateDevices();
+            if (version != Volatile.Read(ref _endpointRefreshVersion))
+                return;   // a newer change is already being looked up
+            _dispatcherQueue?.TryEnqueue(() => ApplyCableEndpoints(devices, version));
         });
+    }
+
+    private void ApplyCableEndpoints(List<AudioDeviceInfo> devices, int version)
+    {
+        if (version != Volatile.Read(ref _endpointRefreshVersion))
+            return;
+        RefreshAudioDevices(devices);
+        lock (_routeLock)
+            _routeRetryAfter.Clear();   // devices just appeared: try the apps that failed again now
+        BindAllChannelsToCables();
+        RefreshDriverStatus();
+        SaveConfig();
     }
 
     public void ChangeChannelDevice(ChannelStripModel channel, string? newDeviceId)
@@ -1160,6 +1199,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
 
         EnsureChannelBoundToCable(channel);
+
+        ShowChannel(channel);   // a hidden channel comes back once it has an app
 
         var item = new AssignedAppModel
         {
@@ -1210,11 +1251,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 if (!string.IsNullOrWhiteSpace(channel.DeviceId) &&
                     (wasOffline || !string.Equals(running.CurrentEndpointId, channel.DeviceId, StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (PolicyConfigClient.SetApplicationOutputEndpoint(running.ProcessId, channel.DeviceId))
-                    {
-                        running.CurrentEndpointId = channel.DeviceId;
-                        running.CurrentEndpointName = channel.DeviceName;
-                    }
+                    QueueAppRoute(running, channel.DeviceId, channel.DeviceName, appRestarted: wasOffline);
                 }
             }
             else
@@ -1224,6 +1261,119 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         }
         channel.NotifyAppsChanged();
+    }
+
+    // ---- Routing apps without blocking the window ----------------------------------------------------------------
+
+    private const int RouteRetrySeconds = 5;
+    private readonly object _routeLock = new();
+    private readonly Dictionary<(uint Pid, string Device), DateTime> _routeRetryAfter = new();
+    private readonly HashSet<(uint Pid, string Device)> _routesPending = new();
+    private readonly HashSet<(uint Pid, string Device)> _routesDone = new();
+    private readonly Dictionary<string, (string Device, string State, DateTime At)> _routeStatus = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Each app Leyline moved (or is moving) to a channel's device, for the status popup.</summary>
+    public List<(string App, string Device, string State)> AppRouteStatus()
+    {
+        lock (_routeLock)
+            return _routeStatus.OrderBy(kv => kv.Key).Select(kv => (kv.Key, kv.Value.Device, kv.Value.State)).ToList();
+    }
+
+    /// <summary>
+    /// Sends a running app to a device on a background thread. Windows can take seconds to answer (longer when the
+    /// device is going away), so this never runs on the UI thread. A device that isn't there is skipped, and a
+    /// route that failed waits a few seconds before it is tried again (at once when Leyline's devices change).
+    /// </summary>
+    private void QueueAppRoute(AudioSessionItem session, string deviceId, string deviceName, bool appRestarted)
+    {
+        if (!AllDevices.Any(d => d.Id.Equals(deviceId, StringComparison.OrdinalIgnoreCase)))
+            return;
+        var key = (session.ProcessId, deviceId.ToLowerInvariant());
+        lock (_routeLock)
+        {
+            // Windows keeps reporting an app's old device after a move that worked, so a move is done once per
+            // running app: moving it again every poll restarted its sound each time (a crack every few seconds)
+            if (appRestarted)
+                _routesDone.Remove(key);
+            if (_routesDone.Contains(key) ||
+                _routesPending.Contains(key) ||
+                (_routeRetryAfter.TryGetValue(key, out var after) && DateTime.UtcNow < after))
+                return;
+            _routesPending.Add(key);
+            _routeStatus[session.ProcessName] = (deviceName, "Moving", DateTime.Now);
+        }
+        Task.Run(() =>
+        {
+            bool ok = false;
+            // Already playing there (Chrome plays from a helper process, so moving the main one fails): leave it
+            if (IsAppPlayingOn(session.ProcessName, deviceId))
+            {
+                ok = true;
+            }
+            else
+            {
+                try
+                {
+                    ok = PolicyConfigClient.SetApplicationOutputEndpoint(session.ProcessId, deviceId);
+                }
+                catch
+                {
+                }
+                // Moving a playing app to another device can click: note each move to find repeats
+                LeylineDriverService.Log($"moved {session.ProcessName} ({session.ProcessId}) from '{session.CurrentEndpointId}' to {deviceName} '{deviceId}': {(ok ? "ok" : "failed")}");
+            }
+            lock (_routeLock)
+            {
+                _routesPending.Remove(key);
+                _routeStatus[session.ProcessName] = (deviceName, ok ? "On it" : $"Couldn't move it yet (tries again in {RouteRetrySeconds} s)", DateTime.Now);
+                if (ok)
+                {
+                    _routeRetryAfter.Remove(key);
+                    _routesDone.Add(key);
+                }
+                else
+                    _routeRetryAfter[key] = DateTime.UtcNow.AddSeconds(RouteRetrySeconds);
+            }
+            if (ok)
+                _dispatcherQueue?.TryEnqueue(() =>
+                {
+                    session.CurrentEndpointId = deviceId;
+                    session.CurrentEndpointName = deviceName;
+                });
+        });
+    }
+
+    /// <summary>True when any process of this app has an audio session on the device (its sound already goes there).</summary>
+    private static bool IsAppPlayingOn(string processName, string deviceId)
+    {
+        try
+        {
+            using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var device = enumerator.GetDevice(deviceId);
+            var manager = device.AudioSessionManager;
+            manager.RefreshSessions();
+            var sessions = manager.Sessions;
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                uint pid = sessions[i].GetProcessID;
+                if (pid == 0)
+                    continue;
+                try
+                {
+                    using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+                    if (process.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch
+                {
+                    // The process ended meanwhile
+                }
+            }
+        }
+        catch
+        {
+        }
+        return false;
     }
 
     public void AddChannel(ChannelStripModel model)
@@ -1237,7 +1387,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public void CreatePresetChannel(string presetKey)
     {
-        var strip = ConfigService.CreatePresetChannel(presetKey, AllDevices);
+        // A hidden channel for the same cable comes back instead of a second one
+        var preset = ConfigService.CreatePresetChannel(presetKey, AllDevices);
+        var hidden = Config.Channels.FirstOrDefault(c => c.IsHidden && !string.IsNullOrEmpty(preset.CableId) &&
+                                                         c.CableId.Equals(preset.CableId, StringComparison.OrdinalIgnoreCase));
+        if (hidden != null)
+        {
+            ShowChannel(hidden);
+            UpdateChannelRoutedAppCounts();
+            SaveConfig();
+            StatusBannerText = $"Added '{hidden.Name}' channel ({hidden.DeviceName}).";
+            return;
+        }
+        var strip = preset;
         AddChannel(strip);
         UpdateChannelRoutedAppCounts();
         StatusBannerText = $"Added '{strip.Name}' channel ({strip.DeviceName}).";
@@ -1515,6 +1677,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 "Not installed • Installs usbip-win2 (Microsoft-signed), which Leyline's audio devices run on",
             LeylineDriverState.OldDriverPresent =>
                 "Leyline's old test-signed driver is still installed • Remove it before Leyline sets up its new devices",
+            _ when !running && LeylineCableService.Host.MissingCables.Count is var missing && missing > 0 &&
+                   missing < LeylineCableService.Cables.Count =>
+                $"{LeylineCableService.Cables.Count - missing} of {LeylineCableService.Cables.Count} devices are up • " +
+                $"Windows didn't create {string.Join(" and ", LeylineCableService.Host.MissingCables.Select(c => c.Name))}. " +
+                "Reconnect devices to try again.",
             _ when !running =>
                 "Starting Leyline's audio devices...",
             _ =>
@@ -1522,15 +1689,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         };
     }
 
+    /// <summary>Unplugs Leyline's sound card and plugs it in again (off the UI thread: usbip takes seconds).</summary>
+    public void ReconnectDevices()
+    {
+        StatusBannerText = "Reconnecting Leyline's audio devices...";
+        Task.Run(() =>
+        {
+            LeylineCableService.Host.Reconnect();
+            _dispatcherQueue?.TryEnqueue(RefreshDriverStatus);
+        });
+    }
+
     private void ExecuteDriverAction(bool install)
     {
         if (!install)
         {
             // "Reconnect": unplug and plug in Leyline's sound card again
-            StatusBannerText = "Reconnecting Leyline's audio devices...";
-            LeylineCableService.Host.Stop();
-            LeylineCableService.Host.Start();
-            RefreshDriverStatus();
+            ReconnectDevices();
             return;
         }
 
@@ -1598,6 +1773,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshAudioDevices();
         InitializeChannels();
         ApplyAllMixExtraOutputs();
+        ApplyDeviceMixes();
         ScanVstPlugins(forceDeepProbe: false);
         UpdateChannelRoutedAppCounts();
         SaveConfig();
@@ -1639,6 +1815,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Tray.Dispose();
         Engine.Dispose();
         LeylineCableService.Host.EndpointsChanged -= OnCableEndpointsChanged;
-        LeylineCableService.Host.Stop();
+        // Leyline hosting the card itself unplugs it; with the Leyline Audio service it stays plugged in
+        LeylineCableService.Host.Close();
     }
 }

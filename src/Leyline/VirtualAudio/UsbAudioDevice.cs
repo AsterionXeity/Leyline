@@ -46,7 +46,7 @@ public sealed class UsbAudioDevice
             0xEF, 0x02, 0x01,           // composite, IAD
             64,
             Vid & 0xFF, Vid >> 8, Pid & 0xFF, Pid >> 8,
-            0x00, 0x01,                 // bcdDevice 1.00
+            0x01, 0x01,                 // bcdDevice 1.01 (1.01 added Discord Record: a new revision makes Windows re-read the device)
             1, 2, 3,                    // manufacturer, product, serial
             1
         ];

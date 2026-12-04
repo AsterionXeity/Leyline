@@ -16,12 +16,16 @@ public static class EndpointNames
 
     static readonly PropertyKey DeviceDesc = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 2);
 
-    /// <summary>The active endpoints of the sound card, by cable index.</summary>
-    public static Dictionary<int, MMDevice> FindEndpoints(IReadOnlyList<VirtualCable> cables)
+    /// <summary>
+    /// The endpoints of the sound card, by cable index: the active ones, and with <paramref name="includeDisabled"/>
+    /// also those turned off (hidden with <see cref="SetVisible"/>, or Disable in the Sound control panel).
+    /// </summary>
+    public static Dictionary<int, MMDevice> FindEndpoints(IReadOnlyList<VirtualCable> cables, bool includeDisabled = false)
     {
         var found = new Dictionary<int, MMDevice>();
         using var enumerator = new MMDeviceEnumerator();
-        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.All, DeviceState.Active))
+        var states = includeDisabled ? DeviceState.Active | DeviceState.Disabled : DeviceState.Active;
+        foreach (var device in enumerator.EnumerateAudioEndPoints(DataFlow.All, states))
         {
             try
             {
@@ -56,6 +60,57 @@ public static class EndpointNames
                 renamed++;
         }
         return renamed;
+    }
+
+    /// <summary>
+    /// Makes an endpoint Windows' default device: for everything (console and multimedia) or, with
+    /// <paramref name="communications"/>, for voice apps only.
+    /// </summary>
+    public static bool SetDefault(string endpointId, bool communications)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
+            try
+            {
+                if (communications)
+                    return policy.SetDefaultEndpoint(endpointId, 2) == 0;          // eCommunications
+                return policy.SetDefaultEndpoint(endpointId, 0) == 0 &&             // eConsole
+                       policy.SetDefaultEndpoint(endpointId, 1) == 0;               // eMultimedia
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(policy);
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Turns an endpoint on or off for all of Windows, as Enable/Disable in the Sound control panel does: a disabled
+    /// endpoint disappears from apps' device lists but the sound card stays plugged in.
+    /// </summary>
+    public static bool SetVisible(string endpointId, bool visible)
+    {
+        try
+        {
+            var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
+            try
+            {
+                return policy.SetEndpointVisibility(endpointId, visible ? 1 : 0) == 0;
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(policy);
+            }
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     static bool SetEndpointName(string endpointId, string name)
@@ -110,7 +165,7 @@ public static class EndpointNames
         int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);
         int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, out PropVariant value);
         [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string id, int fxStore, ref PropKey key, ref PropVariant value);
-        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
-        int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
     }
 }

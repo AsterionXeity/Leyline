@@ -4,6 +4,13 @@ using Leyline.ViewModels;
 
 namespace Leyline.Models;
 
+/// <summary>How far a fader goes: up to +12 dB above unity.</summary>
+public static class VolumeLimits
+{
+    public const double MaxDb = 12;
+    public const float MaxGain = 3.981072f;   // 10^(12/20)
+}
+
 public enum ChannelSourceType
 {
     MicrophoneInput,
@@ -233,6 +240,9 @@ public sealed class OutputMixBusModel : ObservableObject
         _ => "\uE7F6"
     };
 
+    /// <summary>A mix of its own for one listening device (made by the setup's "where do you hear each").</summary>
+    public bool IsDeviceMix { get; set; }
+
     public string OutputDeviceId
     {
         get => _outputDeviceId;
@@ -275,7 +285,7 @@ public sealed class OutputMixBusModel : ObservableObject
         get => _masterVolume;
         set
         {
-            if (SetProperty(ref _masterVolume, Math.Clamp(value, 0f, 1f)))
+            if (SetProperty(ref _masterVolume, Math.Clamp(value, 0f, VolumeLimits.MaxGain)))
                 OnPropertyChanged(nameof(MasterVolumeDouble));
         }
     }
@@ -306,7 +316,7 @@ public sealed class OutputMixBusModel : ObservableObject
         get => _peakLeft;
         set
         {
-            if (SetProperty(ref _peakLeft, Math.Clamp(value, 0f, 1f)))
+            if (SetProperty(ref _peakLeft, Math.Clamp(value, 0f, VolumeLimits.MaxGain)))
                 OnPropertyChanged(nameof(PeakLeftDouble));
         }
     }
@@ -320,7 +330,7 @@ public sealed class OutputMixBusModel : ObservableObject
         get => _peakRight;
         set
         {
-            if (SetProperty(ref _peakRight, Math.Clamp(value, 0f, 1f)))
+            if (SetProperty(ref _peakRight, Math.Clamp(value, 0f, VolumeLimits.MaxGain)))
                 OnPropertyChanged(nameof(PeakRightDouble));
         }
     }
@@ -508,7 +518,7 @@ public sealed class ChannelStripModel : ObservableObject
         get => _inputVolume;
         set
         {
-            if (SetProperty(ref _inputVolume, Math.Clamp(value, 0f, 1f)))
+            if (SetProperty(ref _inputVolume, Math.Clamp(value, 0f, VolumeLimits.MaxGain)))
             {
                 OnPropertyChanged(nameof(InputVolumePercent));
                 OnPropertyChanged(nameof(InputVolumeDouble));
@@ -578,6 +588,12 @@ public sealed class ChannelStripModel : ObservableObject
         get => _isLinked;
         set => SetProperty(ref _isLinked, value);
     }
+
+    /// <summary>
+    /// Kept off the mixer until an app is assigned to it (an app channel the setup left unticked). Its cable and
+    /// settings stay, so it comes back as it was.
+    /// </summary>
+    public bool IsHidden { get; set; }
 
     public DspChainModel Dsp
     {

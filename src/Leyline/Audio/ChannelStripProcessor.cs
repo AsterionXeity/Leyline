@@ -65,6 +65,33 @@ public sealed class ChannelStripProcessor : IDisposable
                 : Model.InputVolume * Model.MicRecMix.Volume);
     }
 
+    // Device mixes (one per extra listening device): this channel's send to each, by mix ID. Replaced, never
+    // changed in place: the capture thread reads it.
+    private Dictionary<string, (BufferedWaveProvider Buffer, ISampleProvider Output)> _deviceSends = new();
+
+    /// <summary>This channel's send to a device mix (Model.ExtraMixSends[mixId]), created on first use.</summary>
+    public ISampleProvider GetDeviceSend(string mixId)
+    {
+        lock (_deviceSendLock)
+        {
+            if (_deviceSends.TryGetValue(mixId, out var existing))
+                return existing.Output;
+            var buffer = CreateBusBuffer();
+            var output = new BusBranchSampleProvider(buffer, () =>
+                Model.IsInputMuted || !Model.ExtraMixSends.TryGetValue(mixId, out var send) || !send.IsEnabled || send.IsMuted
+                    ? 0f
+                    : Model.InputVolume * send.Volume);
+            _deviceSends = new Dictionary<string, (BufferedWaveProvider, ISampleProvider)>(_deviceSends) { [mixId] = (buffer, output) };
+            return output;
+        }
+    }
+
+    /// <summary>The device mixes this channel sends to (for removing them from their mixers).</summary>
+    public IEnumerable<(string MixId, ISampleProvider Output)> DeviceSends =>
+        _deviceSends.Select(kv => (kv.Key, kv.Value.Output));
+
+    private readonly object _deviceSendLock = new();
+
     private static BufferedWaveProvider CreateBusBuffer() => new(EngineWaveFormat)
     {
         BufferDuration = TimeSpan.FromMilliseconds(160),
@@ -332,6 +359,8 @@ public sealed class ChannelStripProcessor : IDisposable
             _streamBuffer.ClearBuffer();
             _discordBuffer.ClearBuffer();
             _micRecBuffer.ClearBuffer();
+            foreach (var send in _deviceSends.Values)
+                send.Buffer.ClearBuffer();
             return;
         }
 
@@ -357,6 +386,14 @@ public sealed class ChannelStripProcessor : IDisposable
             _micRecBuffer.AddSamples(byteBytes, 0, byteBytes.Length);
         else
             _micRecBuffer.ClearBuffer();
+
+        foreach (var (mixId, send) in _deviceSends)
+        {
+            if (Model.ExtraMixSends.TryGetValue(mixId, out var state) && state.IsEnabled && !state.IsMuted)
+                send.Buffer.AddSamples(byteBytes, 0, byteBytes.Length);
+            else
+                send.Buffer.ClearBuffer();
+        }
     }
 
     public void DecayAndPublishMeters(float decay)

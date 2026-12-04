@@ -14,6 +14,10 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        // Audio runs in this process: avoid the long blocking garbage collections that would stall it (a click)
+        System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+        // A UI error otherwise only shows as a crash in WinUI with no message: write what it was to the log
+        UnhandledException += (_, e) => LeylineDriverService.Log($"UI error: {e.Exception}");
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
