@@ -28,9 +28,11 @@ jobs:
   build-and-release:
     name: Build Windows x64 Release
     runs-on: windows-2025
-    # Runs for the same release version are serialized so the "release exists" check and publishing cannot race
+    # Runs for the same release version are serialized so the "release exists" check and publishing cannot race.
+    # The version is the tag (v2.0.1) or the version typed in (2.0.1 or v2.0.1): adding the "v" when it is missing
+    # gives both one group (expressions have no substring to strip it). Builds without a version don't wait.
     concurrency:
-      group: ${{ (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || '')) != '' && format('release-{0}', (startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && substring((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 1) || (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''))) || format('build-{0}', github.run_id) }}
+      group: ${{ (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || '') != '' && format('release-{0}', startsWith((github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''), 'v') && (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || '') || format('v{0}', (github.ref_type == 'tag' && github.ref_name || github.event_name == 'workflow_dispatch' && inputs.version || ''))) || format('build-{0}', github.run_id) }}
       cancel-in-progress: false
 
     steps:
