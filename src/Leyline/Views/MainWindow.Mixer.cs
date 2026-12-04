@@ -919,7 +919,8 @@ public sealed partial class MainWindow
                 Child = card, Tag = title
             };
             _lassoOverlay = new Grid { Background = Brush("ModalOverlayBrush") ?? new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), Children = { panel } };
-            _lassoOverlay.PointerPressed += (s, e) => { if (e.OriginalSource == _lassoOverlay) CloseLasso(); };
+            // A press on the backdrop itself (not the card in front of it) closes the lasso
+            _lassoOverlay.PointerPressed += (s, e) => { if (ReferenceEquals(e.OriginalSource, _lassoOverlay)) CloseLasso(); };
             ((Grid)StripMixerHost.Children[0]).Children.Add(_lassoOverlay);
             Grid.SetRowSpan(_lassoOverlay, 2);
         }
