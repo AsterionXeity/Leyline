@@ -1,6 +1,8 @@
 # Leyline
 Virtual Audio Router, Dual-Bus Mixer & VST Host
 
+![Leyline's mixer: a strip per channel with its fader and meter, where you hear it, the buses it feeds, and mute, solo and effects; your listening device and the buses on the right](docs/images/mixer.png)
+
 **Leyline** is a native Windows 10 & Windows 11 studio audio routing and mixing application inspired by Elgato Wave Link.
 
 ## Key Features
@@ -18,6 +20,7 @@ Virtual Audio Router, Dual-Bus Mixer & VST Host
      - `System`, `Game`, `Browser`, `Music`, `Voice Chat` (Leyline Virtual Audio) — playback devices, one per channel
      - `Stream Mix (Leyline Virtual Audio)` — the Stream Mix, for OBS to record
      - `Microphone (Leyline Virtual Audio)` — the Mic Rec mix (your processed mic), for Discord and other voice apps
+     - `Discord Record (Leyline Virtual Audio)` — the Discord Record mix, for OBS to record on its own track
    - Leyline serves the sound card itself over USB/IP (`src/Leyline/VirtualAudio`) and attaches it with [usbip-win2](https://github.com/vadimgrn/usbip-win2), whose drivers are signed by Microsoft. Windows drives it with its own USB Audio 2.0 driver, so nothing needs test signing.
    - The devices exist while Leyline runs; when Leyline closes, apps routed to them fall back to the Windows default device.
    - 16-bit stereo at 48 kHz.

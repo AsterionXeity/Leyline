@@ -34,6 +34,7 @@ public sealed class AudioEngine : IDisposable
     private WasapiOut? _monitorOut;
     private IWavePlayer? _streamOut;     // a Windows device, or a Leyline cable (CableOutput)
     private IWavePlayer? _micRecOut;
+    private IWavePlayer? _discordOut;    // Leyline's "Discord Record" cable (OBS can record the Discord Record Mix)
 
     // The monitor's copy of the mix it plays, when that mix already has its own output (see GetMonitorSource)
     private (MasterBusSampleProvider Mix, BufferedWaveProvider Tap)? _monitorTap;
@@ -43,11 +44,24 @@ public sealed class AudioEngine : IDisposable
     private readonly List<ExtraOutput> _extraOutputs = new();
 
     private sealed record ExtraOutput(int Mix, string DeviceId, WasapiOut Output, BufferedWaveProvider? Tap);
+
+    /// <summary>A mix of its own for one listening device (the setup's "where do you hear each" columns).</summary>
+    public sealed record DeviceMixSpec(string MixId, string DeviceId, Func<float> Volume);
+
+    private sealed class DeviceMix(DeviceMixSpec spec, MixingSampleProvider mixer, IWavePlayer? output)
+    {
+        public DeviceMixSpec Spec { get; } = spec;
+        public MixingSampleProvider Mixer { get; } = mixer;
+        public IWavePlayer? Output { get; } = output;
+    }
+
+    private readonly List<DeviceMix> _deviceMixes = new();
     private string _currentMonitorDeviceId = string.Empty;
     private string _currentStreamDeviceId = string.Empty;
     private string _requestedStreamDeviceId = string.Empty;  // user's Stream output choice ("" = none)
     private string _streamCableDeviceId = string.Empty;      // Leyline "Stream Mix" cable: default Stream output
     private string _currentMicRecDeviceId = string.Empty;    // Leyline "Microphone" cable
+    private string _currentDiscordDeviceId = string.Empty;   // Leyline "Discord Record" cable
     private int _listeningMixIndex; // 0: Personal Mix, 1: Stream Mix, 2: Discord Record Mix, 3: Mic Rec Mix
 
     private WaveFileWriter? _streamRecorder;
@@ -297,6 +311,30 @@ public sealed class AudioEngine : IDisposable
     }
 
     /// <summary>
+    /// Discord Record mix output: Leyline's "Discord Record" cable, a recording device OBS (or anything) can record.
+    /// Empty stops the output.
+    /// </summary>
+    public void SetDiscordOutputDevice(string? deviceId)
+    {
+        lock (_engineLock)
+        {
+            string previousId = _currentDiscordDeviceId;
+            _discordOut?.Stop();
+            _discordOut?.Dispose();
+            _discordOut = null;
+            _currentDiscordDeviceId = deviceId ?? string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(deviceId))
+            {
+                _discordOut = CreateMixOutput(deviceId, _discordMasterProvider);
+            }
+
+            RestartChannelsOnDevices(previousId, _currentDiscordDeviceId);
+            RefreshMonitorSourceIfListeningTo(2);
+        }
+    }
+
+    /// <summary>
     /// What the monitor plays when listening to a mix. A mix that already has its own output (Stream Mix to its
     /// cable or device, Mic Rec to the Microphone cable) is read by that output, so the monitor listens to a copy
     /// (tap) instead; two readers on one mix would each get every other block.
@@ -322,7 +360,7 @@ public sealed class AudioEngine : IDisposable
 
     // Stream Mix (its cable or device) and Mic Rec (the Microphone cable) are read by their own outputs
     private bool HasOwnOutput(int mixIndex) =>
-        (mixIndex == 1 && _streamOut != null) || (mixIndex == 3 && _micRecOut != null);
+        (mixIndex == 1 && _streamOut != null) || (mixIndex == 2 && _discordOut != null) || (mixIndex == 3 && _micRecOut != null);
 
     // A mix's own output changed: the monitor and extra outputs on it switch between reading it and a copy
     private void RefreshMonitorSourceIfListeningTo(int mixIndex)
@@ -488,7 +526,36 @@ public sealed class AudioEngine : IDisposable
         return deviceId.Equals(_currentMonitorDeviceId, StringComparison.OrdinalIgnoreCase) ||
                deviceId.Equals(_currentStreamDeviceId, StringComparison.OrdinalIgnoreCase) ||
                deviceId.Equals(_currentMicRecDeviceId, StringComparison.OrdinalIgnoreCase) ||
-               _extraOutputIds.Any(ids => ids.Contains(deviceId, StringComparer.OrdinalIgnoreCase));
+               deviceId.Equals(_currentDiscordDeviceId, StringComparison.OrdinalIgnoreCase) ||
+               _extraOutputIds.Any(ids => ids.Contains(deviceId, StringComparer.OrdinalIgnoreCase)) ||
+               _deviceMixes.Any(m => m.Spec.DeviceId.Equals(deviceId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Sets the device mixes: each plays the channels that send to it (ChannelStripModel.ExtraMixSends) to its
+    /// own device. Replaces the previous set.
+    /// </summary>
+    public void SetDeviceMixes(IEnumerable<DeviceMixSpec> specs)
+    {
+        lock (_engineLock)
+        {
+            foreach (var old in _deviceMixes)
+            {
+                try { old.Output?.Stop(); old.Output?.Dispose(); } catch { }
+            }
+            _deviceMixes.Clear();
+
+            foreach (var spec in specs)
+            {
+                if (string.IsNullOrWhiteSpace(spec.DeviceId))
+                    continue;
+                var mixer = new MixingSampleProvider(Format) { ReadFully = true };
+                foreach (var ch in _channels)
+                    mixer.AddMixerInput(ch.GetDeviceSend(spec.MixId));
+                var master = new MasterBusSampleProvider(mixer, new DspChainProcessor(SampleRate), () => new DspChainModel(), spec.Volume, null);
+                _deviceMixes.Add(new DeviceMix(spec, mixer, CreateMixOutput(spec.DeviceId, master)));
+            }
+        }
     }
 
     // Restart channels bound to a device whose mix-output status changed, so the loopback guard re-evaluates.
@@ -519,6 +586,8 @@ public sealed class AudioEngine : IDisposable
             _streamMixer.AddMixerInput(proc.StreamOutput);
             _discordMixer.AddMixerInput(proc.DiscordOutput);
             _micRecMixer.AddMixerInput(proc.MicRecOutput);
+            foreach (var mix in _deviceMixes)
+                mix.Mixer.AddMixerInput(proc.GetDeviceSend(mix.Spec.MixId));
             proc.Start();
             return proc;
         }
@@ -543,6 +612,8 @@ public sealed class AudioEngine : IDisposable
                 _streamMixer.RemoveMixerInput(existing.StreamOutput);
                 _discordMixer.RemoveMixerInput(existing.DiscordOutput);
                 _micRecMixer.RemoveMixerInput(existing.MicRecOutput);
+                foreach (var (mixId, output) in existing.DeviceSends)
+                    _deviceMixes.FirstOrDefault(m => m.Spec.MixId == mixId)?.Mixer.RemoveMixerInput(output);
                 existing.Dispose();
                 _channels.Remove(existing);
             }
@@ -559,7 +630,11 @@ public sealed class AudioEngine : IDisposable
         float channelDecay = (float)Math.Pow(0.84, ticks);
         float masterDecay = (float)Math.Pow(0.88, ticks);
 
-        lock (_engineLock)
+        // Called on the UI thread every frame: never wait for the engine (a channel starting or stopping on a
+        // device Windows is slow with can hold the lock for seconds). Skip this frame instead.
+        if (!Monitor.TryEnter(_engineLock))
+            return;
+        try
         {
             foreach (var ch in _channels)
             {
@@ -569,6 +644,10 @@ public sealed class AudioEngine : IDisposable
             _streamMasterProvider.DecayMeters(masterDecay);
             _discordMasterProvider.DecayMeters(masterDecay);
             _micRecMasterProvider.DecayMeters(masterDecay);
+        }
+        finally
+        {
+            Monitor.Exit(_engineLock);
         }
     }
 
@@ -616,12 +695,20 @@ public sealed class AudioEngine : IDisposable
             _streamOut?.Dispose();
             _micRecOut?.Stop();
             _micRecOut?.Dispose();
+            _discordOut?.Stop();
+            _discordOut?.Dispose();
             foreach (var extra in _extraOutputs)
             {
                 extra.Output.Stop();
                 extra.Output.Dispose();
             }
             _extraOutputs.Clear();
+            foreach (var mix in _deviceMixes)
+            {
+                mix.Output?.Stop();
+                mix.Output?.Dispose();
+            }
+            _deviceMixes.Clear();
 
             foreach (var ch in _channels)
                 ch.Dispose();

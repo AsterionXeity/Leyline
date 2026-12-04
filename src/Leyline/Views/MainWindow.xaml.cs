@@ -58,6 +58,8 @@ public sealed partial class MainWindow : Window
         }
 
         // First start: the setup wizard (it covers the sound card too)
+        SetSidebarOpen(_vm.Config.SidebarOpen);
+        InitStripMixer();
         ShowSetupWizardIfNeeded();
 
         ExtendsContentIntoTitleBar = true;
@@ -94,9 +96,16 @@ public sealed partial class MainWindow : Window
 
     private void ToggleSidebar_Click(object sender, RoutedEventArgs e)
     {
-        bool isVisible = LeftSidebarBorder.Visibility == Visibility.Visible;
-        LeftSidebarBorder.Visibility = isVisible ? Visibility.Collapsed : Visibility.Visible;
-        SidebarCol.Width = isVisible ? new GridLength(0) : new GridLength(210);
+        SetSidebarOpen(LeftSidebarBorder.Visibility != Visibility.Visible);
+        _vm.Config.SidebarOpen = LeftSidebarBorder.Visibility == Visibility.Visible;
+        _vm.SaveConfig();
+    }
+
+    /// <summary>The side menu starts closed (the mixer gets the room) and then stays the way you leave it.</summary>
+    private void SetSidebarOpen(bool open)
+    {
+        LeftSidebarBorder.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        SidebarCol.Width = open ? new GridLength(210) : new GridLength(0);
     }
 
     private void OnThemeChanged(bool isLight)

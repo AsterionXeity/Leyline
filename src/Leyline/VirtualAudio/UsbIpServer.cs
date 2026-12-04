@@ -20,6 +20,25 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
     TcpListener? _listener;
     volatile bool _running;
 
+    /// <summary>
+    /// Also register the session and pacing threads with MMCSS ("Pro Audio"), on top of their Highest priority. The
+    /// Leyline Audio service sets this: it has no window, so nothing else marks its threads as audio work.
+    /// </summary>
+    public static bool ProAudioThreads { get; set; }
+
+    [DllImport("avrt.dll", CharSet = CharSet.Unicode)] static extern IntPtr AvSetMmThreadCharacteristicsW(string task, ref int taskIndex);
+
+    internal static void BoostCurrentThread()
+    {
+        if (!ProAudioThreads) return;
+        try
+        {
+            int index = 0;
+            AvSetMmThreadCharacteristicsW("Pro Audio", ref index);
+        }
+        catch { }
+    }
+
     public void Start()
     {
         if (_running) return;
@@ -44,12 +63,15 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
             try { client = _listener!.AcceptTcpClient(); }
             catch { break; }
             client.NoDelay = true;
-            _ = Task.Run(() =>
+            // A thread of its own at the highest priority: it receives the audio Windows plays, so any wait here
+            // (a busy thread pool, other work in Leyline) empties the cables and clicks
+            new Thread(() =>
             {
+                BoostCurrentThread();
                 try { new Session(client, device, Log).Run(); }
                 catch (Exception ex) { Log($"session ended: {ex.GetType().Name}: {ex.Message}"); }
                 finally { client.Dispose(); }
-            });
+            }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "leyline-usbip" }.Start();
         }
     }
 
@@ -315,6 +337,7 @@ public sealed class UsbIpServer(UsbAudioDevice device, Action<string>? log = nul
 
         void Loop()
         {
+            BoostCurrentThread();
             while (!_stopped)
             {
                 Urb? next = null;

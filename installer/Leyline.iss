@@ -3,7 +3,9 @@
 ; Packs the published app (including its Redist\ folder with the usbip-win2 installer) into a single
 ; Leyline-Setup.exe. After copying the files, Setup runs "Leyline.exe --setup-audio": it removes Leyline's former
 ; test-signed kernel driver if present and installs usbip-win2 silently when it is missing. usbip-win2's
-; Microsoft-signed driver runs Leyline Virtual Audio, the virtual sound card Leyline plugs in while it runs.
+; Microsoft-signed driver runs Leyline Virtual Audio, Leyline's virtual sound card. Then "Leyline.exe --install-service"
+; registers and starts the Leyline Audio service (LeylineAudio, as LocalService), which keeps the sound card plugged
+; in whether or not Leyline is open; the app controls it over a pipe.
 ;
 ; Build (CI does this):
 ;   ISCC.exe /DAppVersion=1.2.3 /DSourceDir=<publish folder> /DOutputDir=<output folder> installer\Leyline.iss
@@ -72,7 +74,60 @@ Name: "{autodesktop}\Leyline"; Filename: "{app}\Leyline.exe"; AppUserModelID: "A
 [Run]
 ; Leyline Virtual Audio: remove the old kernel driver, install usbip-win2 if missing (Setup already runs elevated)
 Filename: "{app}\Leyline.exe"; Parameters: "--setup-audio"; StatusMsg: "Setting up Leyline Virtual Audio..."; Flags: runhidden waituntilterminated
+; The Leyline Audio service: registered (or updated to this install) and started; it plugs the sound card in
+Filename: "{app}\Leyline.exe"; Parameters: "--install-service"; StatusMsg: "Starting the Leyline Audio service..."; Flags: runhidden waituntilterminated
 Filename: "{app}\Leyline.exe"; Description: "{cm:LaunchProgram,Leyline}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+; Stops the Leyline Audio service (which unplugs the sound card, so its devices go away) and removes it
+Filename: "{app}\Leyline.exe"; Parameters: "--uninstall-service"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveLeylineAudioService"
+
+[UninstallDelete]
+; The service's log and device switches
+Type: filesandordirs; Name: "{commonappdata}\Leyline"
+
 ; usbip-win2 stays installed on uninstall: it is its own program (Apps & features), and other software may use it.
-; Leyline's sound card disappears with Leyline, since Leyline is what plugs it in.
+
+[Code]
+// An update replaces Leyline.exe, which the Leyline Audio service runs from: stop the service first (closing apps
+// doesn't stop services). --install-service starts it again after the files are copied.
+// Then end a Leyline running from this folder: asked to close, it only hides to the tray, so Restart Manager can
+// give up on it and leave its files locked (Setup then fails and rolls back). A copy elsewhere is left alone.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop LeylineAudio', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -Command "Get-Process -Name Leyline -ErrorAction SilentlyContinue | ' +
+       'Where-Object { $_.Path -like ''' + ExpandConstant('{app}') + '\*'' } | Stop-Process -Force; Start-Sleep -Seconds 1"',
+       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;
+
+// However Setup ends (done, failed, cancelled), the Leyline Audio service runs again afterwards, so a failed update
+// doesn't leave Windows without Leyline's devices. (Does nothing when it already runs or isn't installed.)
+procedure DeinitializeSetup();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\net.exe'), 'start LeylineAudio', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+// Uninstall asks whether to remove Leyline's settings too, so the next install starts fresh with the setup
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Settings: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    exit;
+  Settings := ExpandConstant('{userappdata}\Leyline');
+  if not DirExists(Settings) then
+    exit;
+  if UninstallSilent then
+    exit;
+  if MsgBox('Also remove your Leyline settings (channels, mixes and app routing)?' + #13#10 + #13#10 +
+            'Choose Yes to start fresh with the setup next time you install Leyline.',
+            mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    DelTree(Settings, True, True, True);
+end;

@@ -162,12 +162,30 @@ public sealed class MeterPillSlider : Grid
         if (_meterInnerMax <= 0)
             return;
 
-        _meterBarLeft.Width = Math.Clamp(MeterLeft, 0.0, 1.0) * _meterInnerMax;
-        _meterBarRight.Width = Math.Clamp(MeterRight, 0.0, 1.0) * _meterInnerMax;
+        // The meter runs up to the knob: full-scale sound reaches it, and levels are shown in dB (as you hear them),
+        // so ordinary audio sits just under the knob instead of a sliver at the start
+        double reach = Math.Clamp(_thumbCenter - 3.0, 0.0, _meterInnerMax);
+        _meterBarLeft.Width = MeterFraction(MeterLeft) * reach;
+        _meterBarRight.Width = MeterFraction(MeterRight) * reach;
+        Canvas.SetLeft(_unityTick, 3.0 + reach * (MeterRangeDb - 6) / MeterRangeDb);   // -6 dB
 
         var tickVisibility = MeterLeft > 0.01 || MeterRight > 0.01 ? Visibility.Visible : Visibility.Collapsed;
         if (_unityTick.Visibility != tickVisibility)
             _unityTick.Visibility = tickVisibility;
+    }
+
+    private const double MeterRangeDb = 60;
+    private double _thumbCenter;
+
+    /// <summary>How far a (post-fader) peak fills toward the knob: its level before the fader, in dB.</summary>
+    private double MeterFraction(double peak)
+    {
+        double value = Math.Clamp(Value, 0.0, 1.0);
+        if (value <= 0.001 || peak <= 0.0005)
+            return 0;
+        double beforeFader = Math.Min(1.0, peak / value);
+        double db = 20 * Math.Log10(beforeFader);
+        return Math.Clamp((db + MeterRangeDb) / MeterRangeDb, 0.0, 1.0);
     }
 
     private void UpdateVisuals()
@@ -198,6 +216,7 @@ public sealed class MeterPillSlider : Grid
         double thumbX = val * usable;
 
         _thumb.Margin = new Thickness(thumbX, 0, 0, 0);
+        _thumbCenter = thumbX + thumbSize / 2;
 
         _meterInnerMax = Math.Max(0.0, w - 6.0);
         Canvas.SetLeft(_meterBarLeft, 3.0);

@@ -144,8 +144,9 @@ public static class ConfigService
             MixBuses = CreateDefaultMixBuses()
         };
 
-        // Default configuration: ONLY the System channel. All other channels can be added by the user.
-        AddAppGroupRow(config, devices, "System", "🖥️", "#29B6F6", "System",
+        // A new install starts with only Desktop (the System device, where everything plays until it gets a
+        // channel). The first-start setup adds the rest from what the person picks.
+        AddAppGroupRow(config, devices, "Desktop", "🖥️", "#29B6F6", "System",
             personal: true, stream: false, discord: false, micRec: false, []);
 
         return config;
@@ -163,7 +164,7 @@ public static class ConfigService
         switch (presetKey.ToLowerInvariant())
         {
             case "system":
-                AddAppGroupRow(tempConfig, devList, "System", "🖥️", "#29B6F6", "System",
+                AddAppGroupRow(tempConfig, devList, "Desktop", "🖥️", "#29B6F6", "System",
                     personal: true, stream: false, discord: false, micRec: false, []);
                 return tempConfig.Channels[0];
 
@@ -206,7 +207,7 @@ public static class ConfigService
 
             case "voice":
             case "voice chat":
-                AddAppGroupRow(tempConfig, devList, "Voice Chat", "💬", "#FBC02D", "VoiceChat",
+                AddAppGroupRow(tempConfig, devList, "Communications", "💬", "#FBC02D", "VoiceChat",
                     personal: true, stream: true, discord: true, micRec: false,
                     [
                         new AssignedAppModel { AppName = "Discord", ProcessName = "Discord", IconEmoji = "💬" }

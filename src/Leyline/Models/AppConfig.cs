@@ -4,6 +4,12 @@ public sealed class AppConfig
 {
     public bool IsLightMode { get; set; } = false;
     /// <summary>The first-start setup wizard ran to the end (or was skipped for good).</summary>
+    /// <summary>Show the mixer as the old matrix (channels × mixes) instead of channel strips.</summary>
+    public bool UseMatrixMixer { get; set; }
+
+    /// <summary>Whether the side menu is open. Closed at first, then as you leave it.</summary>
+    public bool SidebarOpen { get; set; }
+
     public bool SetupCompleted { get; set; }
 
     /// <summary>"Finish later" was picked once: next time the setup also offers to skip it for good.</summary>
@@ -49,6 +55,9 @@ public sealed class AppConfig
         "obs64"
     ];
     public Dictionary<string, string> SavedAppRoutes { get; set; } = new();
+
+    /// <summary>Apps Leyline has seen (real name, program path, category), by lower-case process name.</summary>
+    public Dictionary<string, Leyline.Services.KnownAppInfo> KnownApps { get; set; } = new();
 
     public List<OutputMixBusModel> MixBuses { get; set; } = new();
     public List<ChannelStripModel> Channels { get; set; } = new();

@@ -1,3 +1,4 @@
+using Leyline.Service;
 using Leyline.VirtualAudio;
 
 namespace Leyline.Services;
@@ -21,17 +22,36 @@ public static class LeylineCableService
         new("VoiceChat",  "Voice Chat", IsMixOutput: false),
         new("StreamMix",  "Stream Mix", IsMixOutput: true),    // carries the Stream Mix (OBS records it)
         new("Microphone", "Microphone", IsMixOutput: true),    // carries the Mic Rec mix (Discord uses it as a mic)
+        new("DiscordRecord", "Discord Record", IsMixOutput: true),   // carries the Discord Record mix (OBS records it)
     ];
 
     public const string StreamMixCableId = "StreamMix";
     public const string MicrophoneCableId = "Microphone";
+    public const string DiscordRecordCableId = "DiscordRecord";
 
     /// <summary>Output device ID the engine plays a mix into a cable with (see <see cref="TryGetCable"/>).</summary>
     const string CableDevicePrefix = "leyline-cable:";
 
-    public static VirtualAudioHost Host { get; } = new(
-        Cables.Select(c => new VirtualCable(c.DisplayName, c.IsMixOutput ? CableDirection.Capture : CableDirection.Render)).ToList(),
-        LeylineDriverService.Log);
+    static readonly Lazy<ICableHost> _host = new(CreateHost);
+
+    /// <summary>
+    /// The sound card: run by the Leyline Audio service when it is installed (the devices then stay while Leyline is
+    /// closed), otherwise by Leyline itself as before (a build that wasn't installed).
+    /// </summary>
+    public static ICableHost Host => _host.Value;
+
+    static ICableHost CreateHost()
+    {
+        var cables = Cables.Select(c => new VirtualCable(c.DisplayName, c.IsMixOutput ? CableDirection.Capture : CableDirection.Render)).ToList();
+        if (LeylineAudioService.IsInstalled())
+        {
+            LeylineDriverService.Log("sound card: run by the Leyline Audio service");
+            return new ServiceCableHost(cables, LeylineDriverService.Log);
+        }
+        LeylineDriverService.Log("sound card: the Leyline Audio service isn't installed, Leyline runs it itself");
+        string switches = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Leyline", "devices.json");
+        return new VirtualAudioHost(cables, new DeviceSwitches(switches), LeylineDriverService.Log);
+    }
 
     public static LeylineCable? Find(string? cableId) =>
         Cables.FirstOrDefault(c => c.Id.Equals(cableId, StringComparison.OrdinalIgnoreCase));
