@@ -1266,6 +1266,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- Routing apps without blocking the window ----------------------------------------------------------------
 
     private const int RouteRetrySeconds = 5;
+    // A route that keeps failing (an anti-cheat game refusing the move, a device Windows hasn't finished) waits longer
+    // after each try, up to this. Every try is a call into Windows' audio service, and a stream of them every few
+    // seconds slowed Windows' own device setup 3 to 6 times (measured: 8 devices in 61 s without, 3.5 to 6.5 min with).
+    private const int RouteRetryMaxSeconds = 300;
+    private readonly Dictionary<(uint Pid, string Device), int> _routeFailures = new();
     private readonly object _routeLock = new();
     private readonly Dictionary<(uint Pid, string Device), DateTime> _routeRetryAfter = new();
     private readonly HashSet<(uint Pid, string Device)> _routesPending = new();
@@ -1325,14 +1330,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             lock (_routeLock)
             {
                 _routesPending.Remove(key);
-                _routeStatus[session.ProcessName] = (deviceName, ok ? "On it" : $"Couldn't move it yet (tries again in {RouteRetrySeconds} s)", DateTime.Now);
+                int failures = ok ? 0 : _routeFailures.GetValueOrDefault(key) + 1;
+                // 5, 10, 20, 40 ... seconds, then every 5 minutes
+                int wait = (int)Math.Min(RouteRetryMaxSeconds, RouteRetrySeconds * Math.Pow(2, Math.Max(0, failures - 1)));
+                _routeStatus[session.ProcessName] = (deviceName, ok ? "On it" : $"Couldn't move it yet (tries again in {wait} s)", DateTime.Now);
                 if (ok)
                 {
                     _routeRetryAfter.Remove(key);
+                    _routeFailures.Remove(key);
                     _routesDone.Add(key);
                 }
                 else
-                    _routeRetryAfter[key] = DateTime.UtcNow.AddSeconds(RouteRetrySeconds);
+                {
+                    _routeFailures[key] = failures;
+                    _routeRetryAfter[key] = DateTime.UtcNow.AddSeconds(wait);
+                }
             }
             if (ok)
                 _dispatcherQueue?.TryEnqueue(() =>
