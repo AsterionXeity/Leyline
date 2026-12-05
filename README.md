@@ -58,3 +58,11 @@ Each working version gets its own GitHub release; a published version is never o
 - on GitHub, **Actions → Build & Publish Leyline Release → Run workflow**, and fill in **version** (for example `2.0.1`).
 
 The release is published only if the app and the installer both build. A version that already has a release stops the run: pick the next number.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+Leyline is licensed under the [GNU General Public License v3.0](LICENSE).

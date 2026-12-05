@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in Leyline doesn't work the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. For a security problem, please don't use an issue: see the [security policy](https://github.com/AsterionXeity/Leyline/security/policy).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Leyline
+        2. Assign Spotify to the Music channel
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: leyline-version
+    attributes:
+      label: Leyline version
+      placeholder: "2.0.1"
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      description: Settings → System → About
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: Audio devices
+      description: Your headphones or speakers, microphone, and any other virtual audio software (VB-Cable, Voicemeeter, Wave Link, ...).
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines from `%APPDATA%\Leyline\driver.log` around the time it happened.
+      render: text
