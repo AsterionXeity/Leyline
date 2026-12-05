@@ -1,0 +1,23 @@
+name: Feature request
+description: An idea for something Leyline could do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The situation, not only the feature. For example "I stream with OBS and want my friends on Discord on their own track".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working in Leyline.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do now?
+      description: Any workaround, or another app that does this.
