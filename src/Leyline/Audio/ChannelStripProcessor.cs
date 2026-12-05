@@ -33,9 +33,13 @@ public sealed class ChannelStripProcessor : IDisposable
     public ISampleProvider DiscordOutput { get; }
     public ISampleProvider MicRecOutput { get; }
 
-    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice)
+    /// <summary>The channel's loudness (after its effects and fader), for its stats panel.</summary>
+    public LoudnessMeter? Loudness { get; }
+
+    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice, LoudnessMeter? loudness = null)
     {
         Model = model;
+        Loudness = loudness;
         _isMixOutputDevice = isMixOutputDevice;
         DspProcessor = new DspChainProcessor(EngineSampleRate);
 
@@ -352,6 +356,8 @@ public sealed class ChannelStripProcessor : IDisposable
 
         _smoothedPeakL = Math.Max(peakL, _smoothedPeakL * 0.85f);
         _smoothedPeakR = Math.Max(peakR, _smoothedPeakR * 0.85f);
+
+        Loudness?.Process(span, sampleFrames, Model.IsInputMuted ? 0f : Model.InputVolume);
 
         if (Model.IsInputMuted)
         {
