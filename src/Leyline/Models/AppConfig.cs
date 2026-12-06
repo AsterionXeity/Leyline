@@ -31,6 +31,22 @@ public sealed class AppConfig
     public DspChainModel MonitorMasterDsp { get; set; } = new();
     public DspChainModel StreamMasterDsp { get; set; } = new();
 
+    private FxChainModel? _monitorMasterFx, _streamMasterFx;
+
+    /// <summary>The Personal Mix master's effect chain (built from <see cref="MonitorMasterDsp"/> on first read).</summary>
+    public FxChainModel MonitorMasterFx
+    {
+        get => _monitorMasterFx ??= FxChainModel.FromLegacy(MonitorMasterDsp, null);
+        set => _monitorMasterFx = value;
+    }
+
+    /// <summary>The Stream mix master's effect chain (built from <see cref="StreamMasterDsp"/> on first read).</summary>
+    public FxChainModel StreamMasterFx
+    {
+        get => _streamMasterFx ??= FxChainModel.FromLegacy(StreamMasterDsp, null);
+        set => _streamMasterFx = value;
+    }
+
     public bool MinimizeToTrayOnClose { get; set; } = true;
     public bool StartWithWindows { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;

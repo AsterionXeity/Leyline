@@ -37,6 +37,21 @@
   </ItemGroup>
 
   <!--
+    RNNoise (Xiph.Org, BSD) for the Noise Suppression effect, built from source by native\rnnoise\build.cmd. Its
+    license must ship with it.
+  -->
+  <ItemGroup>
+    <Content Include="$(MSBuildThisFileDirectory)..\..\native\rnnoise\win-x64\rnnoise.dll"
+             Link="rnnoise.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(MSBuildThisFileDirectory)..\..\native\rnnoise\COPYING"
+             Link="rnnoise-COPYING.txt"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
     usbip-win2's installer (redist\USBip-<version>-x64.exe at the repository root, downloaded by CI) ships as
     Redist\usbip-win2-setup.exe next to Leyline.exe. Leyline's virtual sound card runs on it; the app installs it
     from there when it is missing. The name has no version: the WinUI resource indexer reads its dots as qualifiers.

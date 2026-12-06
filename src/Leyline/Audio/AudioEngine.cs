@@ -67,11 +67,15 @@ public sealed class AudioEngine : IDisposable
     private WaveFileWriter? _streamRecorder;
     private readonly object _recordLock = new();
 
-    public DspChainProcessor MonitorMasterDsp { get; }
-    public DspChainProcessor StreamMasterDsp { get; }
+    public FxChainProcessor MonitorMasterDsp { get; }
+    public FxChainProcessor StreamMasterDsp { get; }
 
-    public DspChainModel MonitorMasterDspModel { get; set; } = new();
-    public DspChainModel StreamMasterDspModel { get; set; } = new();
+    /// <summary>Points the two master buses at their effect chains. Call on the UI thread.</summary>
+    public void AttachMasterFx(FxChainModel monitor, FxChainModel stream)
+    {
+        MonitorMasterDsp.Attach(monitor);
+        StreamMasterDsp.Attach(stream);
+    }
 
     public float MonitorMasterVolume { get; set; } = 0.95f;
     public float StreamMasterVolume { get; set; } = 0.95f;
@@ -88,8 +92,9 @@ public sealed class AudioEngine : IDisposable
 
     public AudioEngine()
     {
-        MonitorMasterDsp = new DspChainProcessor(SampleRate);
-        StreamMasterDsp = new DspChainProcessor(SampleRate);
+        // Until AttachMasterFx, both masters run the -1 dB limiter the old default chain had.
+        MonitorMasterDsp = FxChainProcessor.WithSafetyLimiter();
+        StreamMasterDsp = FxChainProcessor.WithSafetyLimiter();
 
         _personalMixer = new MixingSampleProvider(Format) { ReadFully = true };
         _streamMixer = new MixingSampleProvider(Format) { ReadFully = true };
@@ -99,28 +104,24 @@ public sealed class AudioEngine : IDisposable
         _personalMasterProvider = new MasterBusSampleProvider(
             _personalMixer,
             MonitorMasterDsp,
-            () => MonitorMasterDspModel,
             () => IsMonitorMasterMuted ? 0f : MonitorMasterVolume,
             null);
 
         _streamMasterProvider = new MasterBusSampleProvider(
             _streamMixer,
             StreamMasterDsp,
-            () => StreamMasterDspModel,
             () => IsStreamMasterMuted ? 0f : StreamMasterVolume,
             WriteRecordedStreamSamples);
 
         _discordMasterProvider = new MasterBusSampleProvider(
             _discordMixer,
-            new DspChainProcessor(SampleRate),
-            () => new DspChainModel(),
+            FxChainProcessor.WithSafetyLimiter(),
             () => 1.0f,
             null);
 
         _micRecMasterProvider = new MasterBusSampleProvider(
             _micRecMixer,
-            new DspChainProcessor(SampleRate),
-            () => new DspChainModel(),
+            FxChainProcessor.WithSafetyLimiter(),
             () => 1.0f,
             null);
     }
@@ -552,7 +553,7 @@ public sealed class AudioEngine : IDisposable
                 var mixer = new MixingSampleProvider(Format) { ReadFully = true };
                 foreach (var ch in _channels)
                     mixer.AddMixerInput(ch.GetDeviceSend(spec.MixId));
-                var master = new MasterBusSampleProvider(mixer, new DspChainProcessor(SampleRate), () => new DspChainModel(), spec.Volume, null);
+                var master = new MasterBusSampleProvider(mixer, FxChainProcessor.WithSafetyLimiter(), spec.Volume, null);
                 _deviceMixes.Add(new DeviceMix(spec, mixer, CreateMixOutput(spec.DeviceId, master)));
             }
         }
@@ -728,8 +729,7 @@ public sealed class AudioEngine : IDisposable
     private sealed class MasterBusSampleProvider : ISampleProvider
     {
         private readonly ISampleProvider _source;
-        private readonly DspChainProcessor _dsp;
-        private readonly Func<DspChainModel> _dspModelGetter;
+        private readonly FxChainProcessor _dsp;
         private readonly Func<float> _masterVolumeGetter;
         private readonly Action<float[], int, int>? _tapCallback;
         private BufferedWaveProvider[] _taps = [];   // replaced, never changed in place: Read runs on an output thread
@@ -743,14 +743,12 @@ public sealed class AudioEngine : IDisposable
 
         public MasterBusSampleProvider(
             ISampleProvider source,
-            DspChainProcessor dsp,
-            Func<DspChainModel> dspModelGetter,
+            FxChainProcessor dsp,
             Func<float> masterVolumeGetter,
             Action<float[], int, int>? tapCallback)
         {
             _source = source;
             _dsp = dsp;
-            _dspModelGetter = dspModelGetter;
             _masterVolumeGetter = masterVolumeGetter;
             _tapCallback = tapCallback;
         }
@@ -772,8 +770,6 @@ public sealed class AudioEngine : IDisposable
                 span,
                 frames,
                 0f,
-                _dspModelGetter(),
-                null,
                 out float pL,
                 out float pR);
 
