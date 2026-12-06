@@ -1323,7 +1323,7 @@
                                                 <TextBlock Text="Built-in Leyline VST Suite" FontSize="12" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
                                                 <TextBlock Text="Zero-latency 64-bit internal studio effects chain" FontSize="10.5" Foreground="{ThemeResource TextMutedBrush}"/>
                                             </StackPanel>
-                                            <Button Grid.Column="1" Content="🎛️ Pop-Out Rack" Style="{StaticResource MatBtn}" Padding="10,5" FontSize="11"
+                                            <Button Grid.Column="1" Content="🎛️ Effects rack" Style="{StaticResource MatBtn}" Padding="10,5" FontSize="11"
                                                     Tag="{Binding}" Click="OpenFullFxRackWindow_Click"/>
                                         </Grid>
 
@@ -1366,213 +1366,32 @@
                                             </StackPanel>
                                         </Border>
 
-                                        <!-- 1. VoidGate (Built-in Noise Gate VST) -->
-                                        <Border Background="#1A1A1E" CornerRadius="6" Padding="10,8" DataContext="{Binding Dsp}">
-                                            <StackPanel Spacing="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <CheckBox Grid.Column="0" IsChecked="{Binding GateEnabled, Mode=TwoWay}" MinWidth="26" VerticalAlignment="Center"/>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="VoidGate • Noise Gate" FontWeight="SemiBold" FontSize="12.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                    </StackPanel>
-                                                    <Border Grid.Column="2" Background="#282830" CornerRadius="4" Padding="5,1" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                        <TextBlock Text="BUILT-IN VST" FontSize="9" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                    </Border>
-                                                    <Button Grid.Column="3" Content="Reset" Click="ResetModalGate_Click" Style="{StaticResource MatBtn}" Padding="6,2" FontSize="10"/>
-                                                </Grid>
-
-                                                <Grid ColumnSpacing="10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0">
-                                                        <Grid>
-                                                            <TextBlock Text="Threshold" FontSize="10.5" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding GateThresholdDbText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-75" Maximum="-5" StepFrequency="1" Value="{Binding GateThresholdDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="1">
-                                                        <Grid>
-                                                            <TextBlock Text="Release" FontSize="10.5" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding GateReleaseMsText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="20" Maximum="600" StepFrequency="5" Value="{Binding GateReleaseMsDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                </Grid>
+                                        <!-- The channel's effect chain (edited in the effects rack) -->
+                                        <Border Background="#1A1A1E" CornerRadius="6" Padding="10,8">
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Text="Effect chain" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="Runs top to bottom. Open the effects rack to add, reorder or adjust effects." FontSize="10.5"
+                                                           Foreground="{ThemeResource TextMutedBrush}" TextWrapping="Wrap"/>
+                                                <ItemsControl ItemsSource="{Binding Fx.Nodes}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Grid Padding="0,3">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto"/>
+                                                                    <ColumnDefinition Width="*"/>
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsOn, Mode=TwoWay}"
+                                                                          MinWidth="28" VerticalAlignment="Center" ToolTipService.ToolTip="On / bypassed"/>
+                                                                <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                                                           Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <Button Content="Open effects rack" Style="{StaticResource MatPrimaryBtn}" HorizontalAlignment="Stretch" Padding="10,6"
+                                                        Tag="{Binding}" Click="OpenFullFxRackWindow_Click"/>
                                             </StackPanel>
                                         </Border>
-
-                                        <!-- 2. VoidEQ (Built-in 3-Band Studio EQ VST) -->
-                                        <Border Background="#1A1A1E" CornerRadius="6" Padding="10,8" DataContext="{Binding Dsp}">
-                                            <StackPanel Spacing="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <CheckBox Grid.Column="0" IsChecked="{Binding EqEnabled, Mode=TwoWay}" MinWidth="26" VerticalAlignment="Center"/>
-                                                    <TextBlock Grid.Column="1" Text="VoidEQ • 3-Band Studio EQ" FontWeight="SemiBold" FontSize="12.5" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                    <Border Grid.Column="2" Background="#282830" CornerRadius="4" Padding="5,1" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                        <TextBlock Text="BUILT-IN VST" FontSize="9" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                    </Border>
-                                                    <Button Grid.Column="3" Content="Flat" Click="ResetModalEq_Click" Style="{StaticResource MatBtn}" Padding="6,2" FontSize="10"/>
-                                                </Grid>
-
-                                                <Grid ColumnSpacing="8">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0">
-                                                        <Grid>
-                                                            <TextBlock Text="Low 100Hz" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding EqLowGainDbText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-15" Maximum="15" StepFrequency="0.5" Value="{Binding EqLowGainDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="1">
-                                                        <Grid>
-                                                            <TextBlock Text="Mid 1.1kHz" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding EqMidGainDbText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-15" Maximum="15" StepFrequency="0.5" Value="{Binding EqMidGainDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="2">
-                                                        <Grid>
-                                                            <TextBlock Text="High 8kHz" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding EqHighGainDbText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-15" Maximum="15" StepFrequency="0.5" Value="{Binding EqHighGainDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                </Grid>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <!-- 3. VoidComp (Built-in Studio Compressor VST) -->
-                                        <Border Background="#1A1A1E" CornerRadius="6" Padding="10,8" DataContext="{Binding Dsp}">
-                                            <StackPanel Spacing="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <CheckBox Grid.Column="0" IsChecked="{Binding CompEnabled, Mode=TwoWay}" MinWidth="26" VerticalAlignment="Center"/>
-                                                    <TextBlock Grid.Column="1" Text="VoidComp • Studio Compressor" FontWeight="SemiBold" FontSize="12.5" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                    <Border Grid.Column="2" Background="#282830" CornerRadius="4" Padding="5,1" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                        <TextBlock Text="BUILT-IN VST" FontSize="9" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                    </Border>
-                                                    <Button Grid.Column="3" Content="Reset" Click="ResetModalComp_Click" Style="{StaticResource MatBtn}" Padding="6,2" FontSize="10"/>
-                                                </Grid>
-
-                                                <Grid ColumnSpacing="8">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0">
-                                                        <Grid>
-                                                            <TextBlock Text="Thresh" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding CompThresholdDbText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-50" Maximum="0" StepFrequency="1" Value="{Binding CompThresholdDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="1">
-                                                        <Grid>
-                                                            <TextBlock Text="Ratio" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding CompRatioText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="1" Maximum="16" StepFrequency="0.5" Value="{Binding CompRatioDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="2">
-                                                        <Grid>
-                                                            <TextBlock Text="Makeup" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            <TextBlock Text="{Binding CompMakeupGainDbText}" FontSize="10" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                        </Grid>
-                                                        <Slider Minimum="-6" Maximum="18" StepFrequency="0.5" Value="{Binding CompMakeupGainDbDouble, Mode=TwoWay}"/>
-                                                    </StackPanel>
-                                                </Grid>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <!-- 4. VoidLimiter (Built-in Brickwall Limiter VST) -->
-                                        <Border Background="#1A1A1E" CornerRadius="6" Padding="10,8" DataContext="{Binding Dsp}">
-                                            <StackPanel Spacing="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <CheckBox Grid.Column="0" IsChecked="{Binding LimiterEnabled, Mode=TwoWay}" MinWidth="26" VerticalAlignment="Center"/>
-                                                    <TextBlock Grid.Column="1" Text="VoidLimiter • Brickwall Limiter" FontWeight="SemiBold" FontSize="12.5" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                    <Border Grid.Column="2" Background="#282830" CornerRadius="4" Padding="5,1" VerticalAlignment="Center" Margin="0,0,6,0">
-                                                        <TextBlock Text="BUILT-IN VST" FontSize="9" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                    </Border>
-                                                    <Button Grid.Column="3" Content="Reset" Click="ResetModalLimiter_Click" Style="{StaticResource MatBtn}" Padding="6,2" FontSize="10"/>
-                                                </Grid>
-
-                                                <StackPanel>
-                                                    <Grid>
-                                                        <TextBlock Text="Output Ceiling" FontSize="10.5" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                        <TextBlock Text="{Binding LimiterCeilingDbText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Right"/>
-                                                    </Grid>
-                                                    <Slider Minimum="-12" Maximum="-0.1" StepFrequency="0.1" Value="{Binding LimiterCeilingDbDouble, Mode=TwoWay}"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <!-- External VST2 / VST3 Plugin Chain -->
-                                        <TextBlock Text="External VST2 / VST3 Plugin Chain" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,6,0,2"/>
-                                        <Grid ColumnSpacing="6" Margin="0,0,0,6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <ComboBox x:Name="ModalVstPickerCombo" Grid.Column="0" DisplayMemberPath="Name" HorizontalAlignment="Stretch"/>
-                                            <Button Grid.Column="1" Content="+ Add VST" Style="{StaticResource MatPrimaryBtn}" Padding="10,5"
-                                                    Click="AddVstFromModal_Click"/>
-                                        </Grid>
-
-                                        <ItemsControl ItemsSource="{Binding VstSlots}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border Background="#1A1A1E" CornerRadius="6" Padding="10,6" Margin="0,0,0,6">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                                <ColumnDefinition Width="*"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsEnabled, Mode=TwoWay}" MinWidth="28" VerticalAlignment="Center"/>
-                                                            <TextBlock Grid.Column="1" Text="{Binding PluginName}" FontWeight="SemiBold" FontSize="12.5"
-                                                                       Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                                                <Button Content="Editor" Tag="{Binding}" Style="{StaticResource MatBtn}" Padding="8,3" FontSize="11"
-                                                                        Click="OpenModalVstEditor_Click"/>
-                                                                <Button Tag="{Binding}" Background="Transparent" Foreground="#EF5350" BorderThickness="0" Padding="6,4"
-                                                                        Click="RemoveModalVstSlot_Click">
-                                                                    <FontIcon Glyph="&#xE74D;" FontSize="12"/>
-                                                                </Button>
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>

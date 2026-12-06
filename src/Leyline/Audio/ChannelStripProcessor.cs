@@ -26,7 +26,7 @@ public sealed class ChannelStripProcessor : IDisposable
     private readonly Func<string, bool> _isMixOutputDevice;
 
     public ChannelStripModel Model { get; }
-    public DspChainProcessor DspProcessor { get; }
+    public FxChainProcessor DspProcessor { get; }
 
     public ISampleProvider MonitorOutput { get; }
     public ISampleProvider StreamOutput { get; }
@@ -37,7 +37,7 @@ public sealed class ChannelStripProcessor : IDisposable
     {
         Model = model;
         _isMixOutputDevice = isMixOutputDevice;
-        DspProcessor = new DspChainProcessor(EngineSampleRate);
+        DspProcessor = new FxChainProcessor();
 
         _personalBuffer = CreateBusBuffer();
         _streamBuffer = CreateBusBuffer();
@@ -103,7 +103,7 @@ public sealed class ChannelStripProcessor : IDisposable
     {
         Stop();
         _isRunning = true;
-        DspProcessor.SyncVstSlots(Model.VstSlots);
+        DspProcessor.Attach(Model.Fx);
 
         try
         {
@@ -345,8 +345,6 @@ public sealed class ChannelStripProcessor : IDisposable
             span,
             sampleFrames,
             Model.InputGainDb,
-            Model.Dsp,
-            Model.VstSlots,
             out float peakL,
             out float peakR);
 

@@ -604,10 +604,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             MonitorMasterVolume = Config.MonitorMasterVolume,
             StreamMasterVolume = Config.StreamMasterVolume,
             IsMonitorMasterMuted = Config.IsMonitorMasterMuted,
-            IsStreamMasterMuted = Config.IsStreamMasterMuted,
-            MonitorMasterDspModel = Config.MonitorMasterDsp,
-            StreamMasterDspModel = Config.StreamMasterDsp
+            IsStreamMasterMuted = Config.IsStreamMasterMuted
         };
+        Engine.AttachMasterFx(Config.MonitorMasterFx, Config.StreamMasterFx);
         Engine.SetListeningMixIndex(_listeningMixIndex);
 
         Tray = new TrayIconService();
@@ -1767,8 +1766,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Engine.StreamMasterVolume = Config.StreamMasterVolume;
         Engine.IsMonitorMasterMuted = Config.IsMonitorMasterMuted;
         Engine.IsStreamMasterMuted = Config.IsStreamMasterMuted;
-        Engine.MonitorMasterDspModel = Config.MonitorMasterDsp;
-        Engine.StreamMasterDspModel = Config.StreamMasterDsp;
+        Engine.AttachMasterFx(Config.MonitorMasterFx, Config.StreamMasterFx);
 
         RefreshAudioDevices();
         InitializeChannels();
