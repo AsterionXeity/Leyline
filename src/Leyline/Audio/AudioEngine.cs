@@ -83,6 +83,19 @@ public sealed class AudioEngine : IDisposable
     public float StreamPeakLeft => _streamMasterProvider.SmoothedPeakLeft;
     public float StreamPeakRight => _streamMasterProvider.SmoothedPeakRight;
 
+    // Loudness stats by channel id and by device-mix id: kept here so they survive a channel or mix restarting
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LoudnessMeter> _channelLoudness = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LoudnessMeter> _mixLoudness = new();
+
+    /// <summary>A channel's loudness meter (made on first use).</summary>
+    public LoudnessMeter ChannelLoudness(string channelId) => _channelLoudness.GetOrAdd(channelId, _ => new LoudnessMeter());
+
+    /// <summary>A listening device's mix's loudness meter (made on first use).</summary>
+    public LoudnessMeter MixLoudness(string mixId) => _mixLoudness.GetOrAdd(mixId, _ => new LoudnessMeter());
+
+    /// <summary>Loudness of one of the built-in mixes (0 Personal, 1 Stream, 2 Discord, 3 Mic), or null.</summary>
+    public LoudnessMeter? BuiltInMixLoudness(int mixIndex) => mixIndex is >= 0 and <= 3 ? MixProvider(mixIndex).Loudness : null;
+
     public bool IsRecordingStream { get; private set; }
     public string ActiveRecordingPath { get; private set; } = string.Empty;
 
@@ -552,7 +565,10 @@ public sealed class AudioEngine : IDisposable
                 var mixer = new MixingSampleProvider(Format) { ReadFully = true };
                 foreach (var ch in _channels)
                     mixer.AddMixerInput(ch.GetDeviceSend(spec.MixId));
-                var master = new MasterBusSampleProvider(mixer, new DspChainProcessor(SampleRate), () => new DspChainModel(), spec.Volume, null);
+                var master = new MasterBusSampleProvider(mixer, new DspChainProcessor(SampleRate), () => new DspChainModel(), spec.Volume, null)
+                {
+                    Loudness = MixLoudness(spec.MixId)   // the stats carry on when the device mixes are set again
+                };
                 _deviceMixes.Add(new DeviceMix(spec, mixer, CreateMixOutput(spec.DeviceId, master)));
             }
         }
@@ -580,7 +596,7 @@ public sealed class AudioEngine : IDisposable
         lock (_engineLock)
         {
             RemoveChannel(model.Id);
-            var proc = new ChannelStripProcessor(model, IsMixOutputDevice);
+            var proc = new ChannelStripProcessor(model, IsMixOutputDevice, ChannelLoudness(model.Id));
             _channels.Add(proc);
             _personalMixer.AddMixerInput(proc.MonitorOutput);
             _streamMixer.AddMixerInput(proc.StreamOutput);
@@ -739,6 +755,9 @@ public sealed class AudioEngine : IDisposable
         public float SmoothedPeakLeft { get; private set; }
         public float SmoothedPeakRight { get; private set; }
 
+        /// <summary>The mix's loudness as it leaves (after its volume and effects).</summary>
+        public LoudnessMeter Loudness { get; init; } = new();
+
         public WaveFormat WaveFormat => Format;
 
         public MasterBusSampleProvider(
@@ -779,6 +798,8 @@ public sealed class AudioEngine : IDisposable
 
             SmoothedPeakLeft = Math.Max(pL, SmoothedPeakLeft * 0.85f);
             SmoothedPeakRight = Math.Max(pR, SmoothedPeakRight * 0.85f);
+
+            Loudness.Process(span, frames);
 
             _tapCallback?.Invoke(buffer, offset, read);
 

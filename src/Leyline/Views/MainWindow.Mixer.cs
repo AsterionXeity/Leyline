@@ -339,7 +339,7 @@ public sealed partial class MainWindow
     private Border InputStrip(ChannelStripModel channel)
     {
         var grid = new Grid { RowSpacing = 8 };
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 7; i++)
             grid.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
         // Name (double-click: channel settings) and its apps
@@ -482,6 +482,10 @@ public sealed partial class MainWindow
         Grid.SetRow(row, 5);
         grid.Children.Add(row);
 
+        var stats = StatsButton(channel.Name, () => _vm.Engine.ChannelLoudness(channel.Id));
+        Grid.SetRow(stats, 6);
+        grid.Children.Add(stats);
+
         var border = new Border
         {
             Width = 150,
@@ -565,7 +569,7 @@ public sealed partial class MainWindow
     private Border OutputStrip()
     {
         var grid = new Grid { RowSpacing = 8 };
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 6; i++)
             grid.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
         var title = new TextBlock
@@ -626,6 +630,10 @@ public sealed partial class MainWindow
         Grid.SetRow(dot, 4);
         grid.Children.Add(dot);
 
+        var stats = StatsButton(title.Text, () => _vm.Engine.BuiltInMixLoudness(0));
+        Grid.SetRow(stats, 5);
+        grid.Children.Add(stats);
+
         _busViews.Add(view);
         return new Border
         {
@@ -665,7 +673,7 @@ public sealed partial class MainWindow
     {
         int index = _vm.MixBuses.IndexOf(mix);
         var grid = new Grid { RowSpacing = 6 };
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 5; i++)
             grid.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
         var name = new TextBlock
@@ -744,6 +752,16 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(dot, "This bus can't be listened to yet");
         Grid.SetRow(dot, 3);
         grid.Children.Add(dot);
+
+        // Loudness: the built-in mixes and the listening devices' mixes run in the engine; added buses don't yet
+        var stats = StatsButton(mix.Name, () => mix.IsDeviceMix ? _vm.Engine.MixLoudness(mix.Id) : _vm.Engine.BuiltInMixLoudness(index));
+        if (!mix.IsDeviceMix && index >= 4)
+        {
+            stats.IsEnabled = false;
+            ToolTipService.SetToolTip(stats, $"{mix.Name} doesn't carry audio yet, so there's nothing to measure");
+        }
+        Grid.SetRow(stats, 4);
+        grid.Children.Add(stats);
 
         _busViews.Add(view);
         return new Border
