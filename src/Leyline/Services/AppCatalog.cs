@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 
@@ -97,11 +98,19 @@ public static class AppCatalog
     }
 
     /// <summary>
-    /// The name people know the app by. Games: their window title ("Among Us"). Other apps: the program's own name
-    /// ("Google Chrome"), since their window titles change with what they show (a tab, a song, a chat).
+    /// The name people know the app by, as it is installed: its Steam or Epic name, or its name in Windows' installed
+    /// programs ("Arknights: Endfield", "Helium"), matched by its program or its install folder. Without one: the
+    /// program's own description ("Google Chrome"), then for games the window title, and last its program name made
+    /// readable ("BlueArchive" → "Blue Archive"). Window titles change with what an app shows (a tab, a song, a chat),
+    /// so they come late.
     /// </summary>
     public static string FriendlyName(uint processId, string processName, string? exePath, AppCategory category)
     {
+        // The exact program an installer or store named
+        string? installed = InstalledApps.InstalledName(exePath, out bool exact);
+        if (installed != null && exact)
+            return installed;
+
         string title = string.Empty;
         try
         {
@@ -125,13 +134,27 @@ public static class AppCatalog
         }
         catch { }
 
-        if (category == AppCategory.Game && title.Length > 0)
-            return title;
+        // Another program in an installed app's folder (a game's own exe, a helper): games go by the folder's name,
+        // other apps by their own description first ("Assetto Corsa CEF Layer" stays itself)
+        if (installed != null && (category == AppCategory.Game || product.Length == 0))
+            return installed;
         if (product.Length > 0)
             return product;
-        if (title.Length > 0 && title.Length <= 48)
+        if (category == AppCategory.Game && title.Length > 0 && title.Length <= 48)
             return title;
-        return processName;
+        if (title.Length > 0 && title.Length <= 48 && category != AppCategory.Other)
+            return title;
+        return Readable(processName);
+    }
+
+    /// <summary>A program name made readable: "BlueArchive" → "Blue Archive", "Control_DX12" → "Control DX12".</summary>
+    public static string Readable(string processName)
+    {
+        string name = processName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim();
+        name = Regex.Replace(name, "[-_]+(Win64|Win32|Shipping)\b", "", RegexOptions.IgnoreCase);
+        name = Regex.Replace(name, "[_]+", " ");
+        name = Regex.Replace(name, "(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
+        return name.Trim().Length > 0 ? name.Trim() : processName;
     }
 
     static bool IsUnhelpful(string name, string processName) =>

@@ -181,6 +181,7 @@ public sealed partial class MainWindow : Window
         _allowRealExit = true;
         ThemeService.ThemeChanged -= OnThemeChanged;
         NotificationService.Shutdown();
+        _vm.StopDeviceWatch();
         _vm.Dispose();
         Close();
         Application.Current.Exit();
@@ -198,6 +199,7 @@ public sealed partial class MainWindow : Window
 
         ThemeService.ThemeChanged -= OnThemeChanged;
         NotificationService.Shutdown();
+        _vm.StopDeviceWatch();
         _vm.Dispose();
     }
 

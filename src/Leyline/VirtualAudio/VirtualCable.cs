@@ -47,13 +47,14 @@ public sealed unsafe class VirtualCable
     /// <summary>Moves the cable onto a shared block (the consumer starts again one lag behind the newest audio).</summary>
     public void Bind(byte* block) => _block = block;
 
-    int DefaultLagMs => Direction == CableDirection.Capture ? 13 : 15;
+    int DefaultLagMs => Direction == CableDirection.Capture ? 13 : 10;
 
     /// <summary>
-    /// Consumer lag behind the producer, in milliseconds (tuned by measurement). Windows sends and fetches 10 ms of
-    /// USB audio at a time, so the side facing Windows needs 10 ms plus margin: playback cables get their audio in
-    /// 10 ms bursts (15 ms had no dropouts, 10 gapped); recording cables are written in small steady blocks by
-    /// Leyline and read 10 ms at once.
+    /// Consumer lag behind the producer, in milliseconds (tuned by measurement). Playback cables: with usbip-win2's
+    /// low-latency receive, Windows' audio arrives steadily enough that 12, 10 and 8 ms all played without a gap at
+    /// full CPU load on every core (15 was needed with the default receive mode); 10 keeps a margin. Recording
+    /// cables are written in small steady blocks by Leyline and read 10 ms at once by Windows: 13 ms. A gap raises
+    /// a cable's lag by 5 ms, and it steps back down after a calm spell.
     /// </summary>
     public int LagMs
     {
@@ -90,6 +91,10 @@ public sealed unsafe class VirtualCable
     bool _primed;
     double _avgFill = -1, _targetFill;
     int _readsSincePrime, _sinceCorrection;
+    long _calmSince;   // Stopwatch timestamp of the last gap (or lag step down)
+
+    /// <summary>After this long without a gap, a lag raised by gaps steps back down by 5 ms (one step at a time).</summary>
+    static readonly long CalmTicks = 30 * System.Diagnostics.Stopwatch.Frequency;
 
     int LagSamples => LagMs * FramesPerMs * Channels;
 
@@ -145,7 +150,21 @@ public sealed unsafe class VirtualCable
             _avgFill = -1;
             _targetFill = 0;
             _readsSincePrime = 0;
+            _calmSince = System.Diagnostics.Stopwatch.GetTimestamp();
             available = LagSamples;
+        }
+        // A gap raised the lag (a busy moment): once it has played cleanly for a while, give the latency back. Lower
+        // the fill we hold by 5 ms and the drift correction below drains it a frame at a time, inaudibly.
+        if (_targetFill > 0 && LagMs > DefaultLagMs)
+        {
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (now - _calmSince > CalmTicks)
+            {
+                _calmSince = now;
+                int step = Math.Min(5, LagMs - DefaultLagMs);
+                LagMs -= step;
+                _targetFill = Math.Max(FramesPerMs * Channels, _targetFill - step * FramesPerMs * Channels);
+            }
         }
         // Stay in step with the producer: its clock and ours differ a little, so the buffer slowly drains (or
         // fills) until it runs dry and plays a gap. Windows delivers in bursts, so compare the average fill with

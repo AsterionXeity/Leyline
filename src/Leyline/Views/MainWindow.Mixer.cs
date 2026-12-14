@@ -100,6 +100,84 @@ public sealed partial class MainWindow
         foreach (var mix in _vm.MixBuses)
             mix.PropertyChanged += OnMixRenamed;
         ShowMixerLayout(!_vm.Config.UseMatrixMixer);
+        _vm.SavedDevicesMissing += ShowMissingDevicesPopup;
+        _vm.StartDeviceWatch();
+    }
+
+    // ---- Saved devices missing popup ------------------------------------------------------------------------------
+
+    private Border? _missingPopup;
+    private DispatcherQueueTimer? _missingPopupTimer;
+
+    /// <summary>A card at the bottom right of the window: how many saved devices are missing, and which.</summary>
+    private void ShowMissingDevicesPopup(IReadOnlyList<string> devices)
+    {
+        if (_missingPopup != null)
+            RootGrid.Children.Remove(_missingPopup);
+
+        var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new SolidColorBrush(MixerAmber), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
+        var text = new StackPanel { Spacing = 3 };
+        text.Children.Add(new TextBlock
+        {
+            Text = devices.Count == 1 ? "A saved device is missing" : $"{devices.Count} saved devices are missing",
+            FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimaryBrush")
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = string.Join("\n", devices.Take(4)) + (devices.Count > 4 ? $"\nand {devices.Count - 4} more" : ""),
+            FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextSecondaryBrush")
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = "Plug them back in, or pick a replacement on their channels.",
+            FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brush("TextMutedBrush"), Margin = new Thickness(0, 2, 0, 0)
+        });
+        var close = new Button
+        {
+            Content = new FontIcon { Glyph = "", FontSize = 10 }, Width = 24, Height = 24, Padding = new Thickness(0),
+            Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Top, Foreground = Brush("TextMutedBrush")
+        };
+        ToolTipService.SetToolTip(close, "Close");
+        AutomationName(close, "Close");
+
+        var grid = new Grid { ColumnSpacing = 10 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(dot);
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+        Grid.SetColumn(close, 2);
+        grid.Children.Add(close);
+
+        var popup = new Border
+        {
+            Width = 340, Padding = new Thickness(14, 12, 8, 14), Margin = new Thickness(0, 0, 20, 20), CornerRadius = new CornerRadius(12),
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+            Background = Brush("BgCardBrush"), BorderBrush = new SolidColorBrush(MixerButtonBorder), BorderThickness = new Thickness(1),
+            Child = grid
+        };
+        Grid.SetRow(popup, 1);
+        Canvas.SetZIndex(popup, 100);
+        _missingPopup = popup;
+        RootGrid.Children.Add(popup);
+
+        void Hide()
+        {
+            _missingPopupTimer?.Stop();
+            RootGrid.Children.Remove(popup);
+            if (_missingPopup == popup)
+                _missingPopup = null;
+        }
+        close.Click += (_, _) => Hide();
+
+        _missingPopupTimer?.Stop();
+        _missingPopupTimer = DispatcherQueue.CreateTimer();
+        _missingPopupTimer.Interval = TimeSpan.FromSeconds(12);
+        _missingPopupTimer.IsRepeating = false;
+        _missingPopupTimer.Tick += (_, _) => Hide();
+        _missingPopupTimer.Start();
     }
 
     private DispatcherQueueTimer? _mixRenameTimer;
@@ -398,7 +476,7 @@ public sealed partial class MainWindow
                 : "This channel listens to its own device");
             source.Children.Add(pill);
             sourceLabel = pill;
-            var lasso = IconButton("", $"Lasso apps onto {channel.Name}");
+            var lasso = IconButton("", $"Leyline apps onto {channel.Name}");
             lasso.Click += (_, _) => OpenLasso(channel);
             Grid.SetColumn(lasso, 1);
             source.Children.Add(lasso);
@@ -656,8 +734,25 @@ public sealed partial class MainWindow
         return Section("BUSES", mixes.Count.ToString(), _ => _vm.AddNewMixBusCommand.Execute(null), "Add a bus",
             lastCustom == null ? null : anchor => ConfirmRemove(anchor,
                 $"Remove the {lastCustom.Name} bus? The channels' sends to it go.", () => _vm.RemoveMix(lastCustom)),
-            lastCustom == null ? "Stream, Discord and Mic Bus are built in and stay" : $"Remove {lastCustom.Name}",
+            lastCustom == null ? "The first three buses are built in and stay" : $"Remove {lastCustom.Name}",
             grid);
+    }
+
+    /// <summary>A box under a bus's name to rename it: Enter or clicking away keeps the name, Esc leaves it.</summary>
+    private void RenameMixFlyout(FrameworkElement anchor, OutputMixBusModel mix)
+    {
+        var box = new TextBox { Text = mix.Name, Width = 200, MaxLength = 40, PlaceholderText = "Bus name" };
+        AutomationName(box, $"Rename {mix.Name}");
+        var flyout = new Flyout { Content = box };
+        bool cancelled = false;
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter) { flyout.Hide(); e.Handled = true; }
+            else if (e.Key == Windows.System.VirtualKey.Escape) { cancelled = true; flyout.Hide(); e.Handled = true; }
+        };
+        flyout.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+        flyout.Closed += (_, _) => { if (!cancelled) _vm.RenameMix(mix, box.Text); };
+        flyout.ShowAt(anchor);
     }
 
     /// <summary>A bus (or another listening device's mix): its name, how many channels feed it, master, mute.</summary>
@@ -674,8 +769,16 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = mix.IsListeningTarget ? Brush("AccentPrimaryBrush") : Brush("TextPrimaryBrush")
         };
-        ToolTipService.SetToolTip(name, $"{mix.Name} • double-click for its settings");
-        name.DoubleTapped += (_, _) => _vm.OpenMixConfig(index);
+        ToolTipService.SetToolTip(name, $"{mix.Name} • double-click to rename, right-click for more");
+        name.DoubleTapped += (_, _) => RenameMixFlyout(name, mix);
+        var menu = new MenuFlyout();
+        var rename = new MenuFlyoutItem { Text = "Rename", Icon = new FontIcon { Glyph = "" } };
+        rename.Click += (_, _) => RenameMixFlyout(name, mix);
+        var settings = new MenuFlyoutItem { Text = "Settings", Icon = new FontIcon { Glyph = "" } };
+        settings.Click += (_, _) => _vm.OpenMixConfig(index);
+        menu.Items.Add(rename);
+        menu.Items.Add(settings);
+        name.ContextFlyout = menu;
         var sources = Caps("", "TextMutedBrush");
         sources.HorizontalAlignment = HorizontalAlignment.Center;
         var glyph = new FontIcon { Glyph = mix.GlyphIcon, FontSize = 14, Foreground = Brush("TextSecondaryBrush") };
@@ -887,7 +990,7 @@ public sealed partial class MainWindow
 
             var title = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimaryBrush") };
             var header = new Grid { Padding = new Thickness(22, 18, 16, 14) };
-            header.Children.Add(new StackPanel { Spacing = 4, Children = { Caps("LASSO APPS ONTO", "TextMutedBrush"), title } });
+            header.Children.Add(new StackPanel { Spacing = 4, Children = { Caps("LEYLINE APPS ONTO", "TextMutedBrush"), title } });
             close.HorizontalAlignment = HorizontalAlignment.Right;
             close.VerticalAlignment = VerticalAlignment.Top;
             header.Children.Add(close);
@@ -951,29 +1054,31 @@ public sealed partial class MainWindow
         _lassoList.Children.Clear();
 
         _vm.RefreshActiveAppSessions();
+        // Windows' sound sessions often carry only a process name ("FL64") and no program: name each one, and find
+        // its program for the icon, the way the setup does
         var open = _vm.ActiveAppSessions
             .Where(s => s.ProcessId != 0 && !string.IsNullOrWhiteSpace(s.ProcessName))
             .GroupBy(s => s.ProcessName, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .OrderBy(s => s.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Session: g.First(), Info: _vm.AppInfo(g.First().ProcessName, g.First().ProcessId)))
+            .OrderBy(o => o.Info.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        var openNames = new HashSet<string>(open.Select(s => s.ProcessName), StringComparer.OrdinalIgnoreCase);
+        var openNames = new HashSet<string>(open.Select(o => o.Session.ProcessName), StringComparer.OrdinalIgnoreCase);
 
         _lassoList.Children.Add(Text("Open right now", 13.5, "TextMutedBrush", margin: new Thickness(4, 6, 0, 2)));
         if (open.Count == 0)
             _lassoList.Children.Add(Text("No apps are playing sound right now.", 12.5, "TextMutedBrush", margin: new Thickness(4, 0, 0, 6)));
-        foreach (var session in open)
+        foreach (var (session, info) in open)
         {
             var on = _vm.ChannelForApp(session.ProcessName);
             string where = on != null ? $"On {on.Name}"
                 : !string.IsNullOrWhiteSpace(session.CurrentEndpointName) ? $"On {session.CurrentEndpointName}" : "System default";
-            _lassoList.Children.Add(LassoRow(channel, string.IsNullOrWhiteSpace(session.DisplayName) ? session.ProcessName : session.DisplayName,
-                session.ProcessName, session.ExecutablePath, where, session.ProcessId, dim: false));
+            string exe = !string.IsNullOrEmpty(info.ExePath) ? info.ExePath : session.ExecutablePath;
+            _lassoList.Children.Add(LassoRow(channel, info.DisplayName, session.ProcessName, exe, where, session.ProcessId, dim: false));
         }
 
         var notOpen = channel.AssignedApps
             .Where(a => !openNames.Contains(a.ProcessName))
-            .Select(a => new KnownAppInfo { ProcessName = a.ProcessName, DisplayName = string.IsNullOrWhiteSpace(a.AppName) ? a.ProcessName : a.AppName, ExePath = AppPath(a) ?? string.Empty })
+            .Select(a => _vm.AppInfo(a.ProcessName, 0))
             .Concat(_vm.KnownInstalledApps())
             .Where(a => !openNames.Contains(a.ProcessName))
             .GroupBy(a => a.ProcessName, StringComparer.OrdinalIgnoreCase)
@@ -1013,9 +1118,9 @@ public sealed partial class MainWindow
             Content = new FontIcon { Glyph = here ? "" : "", FontSize = 14 },
             Background = here ? Brush("AccentPrimaryBrush") : Brush("BgPillBrush"),
             Foreground = here ? new SolidColorBrush(MixerDarkText) : Brush("TextSecondaryBrush"),
-            BorderThickness = new Thickness(0)
+            BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(MixerButtonBorder)
         };
-        ToolTipService.SetToolTip(lasso, here ? $"Take {name} off {channel.Name}" : $"Lasso {name} onto {channel.Name}");
+        ToolTipService.SetToolTip(lasso, here ? $"Take {name} off {channel.Name}" : $"Leyline {name} onto {channel.Name}");
         AutomationName(lasso, here ? $"Remove {name}" : $"Add {name}");
         lasso.Click += (_, _) =>
         {
@@ -1034,7 +1139,7 @@ public sealed partial class MainWindow
             Padding = new Thickness(14, 10, 12, 10), CornerRadius = new CornerRadius(10),
             Background = Brush("BgPillBrush"), Opacity = dim && !here ? 0.7 : 1,
             BorderThickness = new Thickness(1.5),
-            BorderBrush = here ? Brush("AccentPrimaryBrush") : new SolidColorBrush(Colors.Transparent),
+            BorderBrush = here ? Brush("AccentPrimaryBrush") : new SolidColorBrush(MixerButtonBorder),
             Child = grid
         };
     }

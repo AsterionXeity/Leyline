@@ -155,8 +155,8 @@ public sealed partial class MainViewModel
             {
                 var info = KnownApp(app.ProcessName, app.ActiveProcessId);
                 // Not running: the name it was given on the channel beats its exe name
-                if (app.ActiveProcessId == 0 && info.DisplayName.Equals(info.ProcessName, StringComparison.OrdinalIgnoreCase) &&
-                    !string.IsNullOrWhiteSpace(app.AppName))
+                if (app.ActiveProcessId == 0 && IsBareName(info) && !string.IsNullOrWhiteSpace(app.AppName) &&
+                    !app.AppName.Equals(info.ProcessName, StringComparison.OrdinalIgnoreCase))
                     info = new KnownAppInfo { ProcessName = info.ProcessName, DisplayName = app.AppName, ExePath = info.ExePath, Category = group.Category };
                 if (app.ActiveProcessId == 0 && !IsInstalled(info))
                     continue;   // neither running nor installed
@@ -226,14 +226,42 @@ public sealed partial class MainViewModel
             // Keep a category the person chose before (the channel it is on) over the guess
             if (known != null && known.Category != AppCategory.Other && described.Category == AppCategory.Other)
                 described.Category = known.Category;
+            // The process playing the sound can be a helper whose program Leyline can't read (Chrome-based browsers
+            // play from a sandboxed one): keep the program and name learned before instead of its bare process name
+            if (string.IsNullOrEmpty(described.ExePath) && known != null && !string.IsNullOrEmpty(known.ExePath))
+            {
+                described.ExePath = known.ExePath;
+                described.DisplayName = AppCatalog.FriendlyName(0, described.ProcessName, known.ExePath, described.Category);
+            }
+            else if (string.IsNullOrEmpty(described.ExePath) && InstalledApps.Find(processName) is { } installedApp)
+            {
+                described.ExePath = installedApp.ExePath;
+                described.DisplayName = installedApp.DisplayName;
+            }
+            if (known != null && IsBareName(described) && !IsBareName(known))
+                described.DisplayName = known.DisplayName;
             Config.KnownApps[key] = described;
             return described;
         }
 
         if (known != null && File.Exists(known.ExePath))
+        {
+            if (IsBareName(known))
+                known.DisplayName = AppCatalog.FriendlyName(0, known.ProcessName, known.ExePath, known.Category);
             return known;
+        }
         if (InstalledApps.Find(processName) is { } installed)
             return installed;
+        // Known only by the process name a channel saved: find its program in the installed games, for its real name
+        if (InstalledApps.FindExe(processName) is { } exe)
+        {
+            var gameCategory = known?.Category is { } c && c != AppCategory.Other ? c : AppCategory.Game;
+            return new KnownAppInfo
+            {
+                ProcessName = processName, ExePath = exe, Category = gameCategory,
+                DisplayName = AppCatalog.FriendlyName(0, processName, exe, gameCategory)
+            };
+        }
         if (known != null)
             return known;
 
@@ -241,8 +269,14 @@ public sealed partial class MainViewModel
         var category = AppCatalog.Categorize(processName, null);
         if (category == AppCategory.Other && !AppCatalog.IsTool(processName))
             category = AppCategory.Game;
-        return new KnownAppInfo { ProcessName = processName, DisplayName = processName, Category = category };
+        return new KnownAppInfo { ProcessName = processName, DisplayName = AppCatalog.Readable(processName), Category = category };
     }
+
+    /// <summary>Named only by its program ("chrome", "BlueArchive"), not a real name.</summary>
+    private static bool IsBareName(KnownAppInfo info) =>
+        string.IsNullOrWhiteSpace(info.DisplayName) ||
+        info.DisplayName.Equals(info.ProcessName, StringComparison.OrdinalIgnoreCase) ||
+        info.DisplayName.Equals(AppCatalog.Readable(info.ProcessName), StringComparison.OrdinalIgnoreCase);
 
     private static bool IsInstalled(KnownAppInfo info) =>
         (!string.IsNullOrEmpty(info.ExePath) && File.Exists(info.ExePath)) || InstalledApps.Find(info.ProcessName) != null;
