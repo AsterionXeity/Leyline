@@ -1,5 +1,6 @@
 # Leyline
 Virtual Audio Router, Dual-Bus Mixer & VST Host
+
 [![Build & Publish Leyline Release](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml/badge.svg)](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml)
 
 ![Leyline's mixer: a strip per channel with its fader and meter, where you hear it, the buses it feeds, and mute, solo and effects; your listening device and the buses on the right](docs/images/mixer.png)
