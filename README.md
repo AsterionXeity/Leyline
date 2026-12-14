@@ -1,13 +1,13 @@
 # Leyline
 Virtual Audio Router, Dual-Bus Mixer & VST Host
 
-[![Build & Publish Leyline Release](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml/badge.svg)](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml)
+[![Build & Publish Leyline Release](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml/badge.svg)](https://github.com/AsterionXeity/Leyline/actions/workflows/build-release.yml) < install the latest from  GitHub actions!
 
 ![Leyline's mixer: a strip per channel with its fader and meter, where you hear it, the buses it feeds, and mute, solo and effects; your listening device and the buses on the right](docs/images/mixer.png)
 
 **Leyline** is a native Windows 10 & Windows 11 studio audio routing and mixing application inspired by Elgato Wave Link.
 
-install the latest from  GitHub actions!
+
 ## Key Features
 
 1. **Dual-Bus Studio Mixing (Monitor Mix & Stream Mix)**
