@@ -1596,20 +1596,31 @@ public sealed partial class MainWindow
         {
             button.Background = Brush("AccentPrimaryBrush");
             button.BorderBrush = Brush("AccentPrimaryBrush");
-            SetToggleText(button, new SolidColorBrush(MixerDarkText));
+            SetToggleText(button, Solid(MixerDarkText));
         }
         else if (fill is { } color)
         {
-            button.Background = new SolidColorBrush(color);
-            button.BorderBrush = new SolidColorBrush(color);
-            SetToggleText(button, new SolidColorBrush(MixerDarkText));
+            button.Background = Solid(color);
+            button.BorderBrush = Solid(color);
+            SetToggleText(button, Solid(MixerDarkText));
         }
         else
         {
             button.Background = Brush("BgPillBrush");
-            button.BorderBrush = new SolidColorBrush(MixerButtonBorder);
-            SetToggleText(button, kind == ToggleKind.Effects && on ? new SolidColorBrush(MixerGreen) : Brush("TextSecondaryBrush"));
+            button.BorderBrush = Solid(MixerButtonBorder);
+            SetToggleText(button, kind == ToggleKind.Effects && on ? Solid(MixerGreen) : Brush("TextSecondaryBrush"));
         }
+    }
+
+    // The toggles are repainted a few times a second: a new brush each time made the button's background animate
+    // (its template eases brush changes), so the green HW buttons flashed. One brush per colour, reused, is a no-op.
+    private static readonly Dictionary<Color, SolidColorBrush> SolidBrushes = new();
+
+    private static SolidColorBrush Solid(Color color)
+    {
+        if (!SolidBrushes.TryGetValue(color, out var brush))
+            SolidBrushes[color] = brush = new SolidColorBrush(color);
+        return brush;
     }
 
     private static void SetToggleText(Button button, Brush? brush)
