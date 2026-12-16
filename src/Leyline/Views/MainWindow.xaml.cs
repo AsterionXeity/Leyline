@@ -152,7 +152,6 @@ public sealed partial class MainWindow : Window
         NotificationService.OpenRequested += () => DispatcherQueue.TryEnqueue(RestoreFromTray);
 
         ModalAddAppCombo.ItemsSource = _vm.ActiveAppSessions;
-        ModalVstPickerCombo.ItemsSource = _vm.DiscoveredVstPlugins;
         ChannelIconPicker.ItemsSource = IconGlyphs.Choices;
         ChannelColorPicker.ItemsSource = ChannelColorPalette;
         MixIconPicker.ItemsSource = IconGlyphs.Choices;
@@ -389,11 +388,7 @@ public sealed partial class MainWindow : Window
     private void OpenChannelEffects_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is ChannelStripModel ch)
-        {
-            SelectModalTab(1);
-            _vm.OpenChannelConfig(ch, 1);
-            SyncModalDeviceCombos(ch);
-        }
+            OpenFxRack(ch.Name, ch.Fx);
     }
 
     private void SyncModalDeviceCombos(ChannelStripModel ch)
@@ -407,8 +402,6 @@ public sealed partial class MainWindow : Window
                 ModalVirtualBusCombo.ItemsSource = _vm.VirtualDevicesWithNone;
             if (!ReferenceEquals(ModalAddAppCombo.ItemsSource, _vm.ActiveAppSessions))
                 ModalAddAppCombo.ItemsSource = _vm.ActiveAppSessions;
-            if (!ReferenceEquals(ModalVstPickerCombo.ItemsSource, _vm.DiscoveredVstPlugins))
-                ModalVstPickerCombo.ItemsSource = _vm.DiscoveredVstPlugins;
 
             var matchMic = _vm.CaptureDevicesWithNone.FirstOrDefault(d => d.Id == ch.DeviceId)
                            ?? _vm.CaptureDevicesWithNone.FirstOrDefault();
@@ -417,9 +410,6 @@ public sealed partial class MainWindow : Window
             var matchVirt = _vm.VirtualDevicesWithNone.FirstOrDefault(d => d.Id == ch.DeviceId)
                             ?? _vm.VirtualDevicesWithNone.FirstOrDefault();
             ModalVirtualBusCombo.SelectedItem = matchVirt;
-
-            if (ModalVstPickerCombo.Items.Count > 0 && ModalVstPickerCombo.SelectedIndex < 0)
-                ModalVstPickerCombo.SelectedIndex = 0;
         }
         finally
         {
@@ -545,85 +535,35 @@ public sealed partial class MainWindow : Window
 
     private void OpenFullFxRackWindow_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm.SelectedConfigChannel == null) return;
-        var ch = _vm.SelectedConfigChannel;
-        var proc = _vm.Engine.GetChannelProcessor(ch.Id);
-        if (proc != null)
-        {
-            var fxWin = new FxChainWindow(ch, proc.DspProcessor, _vm.DiscoveredVstPlugins);
-            fxWin.Closed += (_, _) =>
-            {
-                ch.NotifyFxChanged();
-                _vm.SaveConfig();
-            };
-            fxWin.Activate();
-        }
+        var ch = (sender as FrameworkElement)?.Tag as ChannelStripModel ?? _vm.SelectedConfigChannel;
+        if (ch != null)
+            OpenFxRack(ch.Name, ch.Fx);
     }
 
-    private void AddVstFromModal_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Opens the effects rack on one chain. Its channel picker lists every channel on the mixer plus the two master
+    /// buses.
+    /// </summary>
+    private void OpenFxRack(string name, FxChainModel chain)
     {
-        if (_vm.SelectedConfigChannel == null || ModalVstPickerCombo.SelectedItem is not VstPluginInfo info)
-            return;
-
-        var ch = _vm.SelectedConfigChannel;
-        var proc = _vm.Engine.GetChannelProcessor(ch.Id);
-        if (proc == null) return;
-
-        var slot = new VstSlotModel
+        var targets = new List<FxRackTarget>();
+        foreach (var ch in _vm.Channels)
         {
-            PluginName = info.Name,
-            PluginPath = info.FilePath,
-            Format = info.Format,
-            IsEnabled = true,
-            WetMix = 1.0f
-        };
+            string id = ch.Id;
+            targets.Add(new FxRackTarget(ch.Name, ch.Fx, () => _vm.Engine.GetChannelProcessor(id)?.DspProcessor, ch));
+        }
+        targets.Add(new FxRackTarget("Personal Mix master", _vm.Config.MonitorMasterFx, () => _vm.Engine.MonitorMasterDsp));
+        targets.Add(new FxRackTarget("Stream mix master", _vm.Config.StreamMasterFx, () => _vm.Engine.StreamMasterDsp));
 
-        var inst = proc.DspProcessor.GetOrLoadVst(slot);
-        if (inst == null || !inst.IsLoaded)
+        int index = targets.FindIndex(t => ReferenceEquals(t.Chain, chain));
+        if (index < 0)
         {
-            Win32DialogService.ShowMessage(
-                _hwnd,
-                $"Could not initialize plugin '{info.Name}':\n{inst?.LastError ?? "Unknown error"}",
-                "VST Host Notice",
-                0x30);
-            if (inst != null)
-                proc.DspProcessor.RemoveVst(slot.Id);
-            return;
+            targets.Insert(0, new FxRackTarget(name, chain, () => null));
+            index = 0;
         }
 
-        slot.PluginName = inst.PluginName;
-        ch.VstSlots.Add(slot);
-        ch.NotifyFxChanged();
-        _vm.SaveConfig();
-    }
-
-    private void OpenModalVstEditor_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        if (sender is Button btn && btn.Tag is VstSlotModel slot)
-        {
-            var proc = _vm.Engine.GetChannelProcessor(_vm.SelectedConfigChannel.Id);
-            var inst = proc?.DspProcessor.GetOrLoadVst(slot);
-            if (inst != null && inst.IsLoaded)
-            {
-                var editor = new VstEditorWindow(inst, slot);
-                editor.Closed += (_, _) => _vm.SaveConfig();
-                editor.Activate();
-            }
-        }
-    }
-
-    private void RemoveModalVstSlot_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        if (sender is Button btn && btn.Tag is VstSlotModel slot)
-        {
-            var proc = _vm.Engine.GetChannelProcessor(_vm.SelectedConfigChannel.Id);
-            proc?.DspProcessor.RemoveVst(slot.Id);
-            _vm.SelectedConfigChannel.VstSlots.Remove(slot);
-            _vm.SelectedConfigChannel.NotifyFxChanged();
-            _vm.SaveConfig();
-        }
+        var fxWin = new FxChainWindow(targets, index, _vm.DiscoveredVstPlugins, _vm.SaveConfig);
+        fxWin.Activate();
     }
 
     private void ApplyBuiltInVstPreset_Click(object sender, RoutedEventArgs e)
@@ -631,7 +571,7 @@ public sealed partial class MainWindow : Window
         if (_vm.SelectedConfigChannel == null) return;
         if (sender is Button btn && btn.Tag is string presetKey)
         {
-            _vm.SelectedConfigChannel.Dsp.ApplyPreset(presetKey);
+            _vm.SelectedConfigChannel.Fx.ApplyPreset(presetKey);
             _vm.SelectedConfigChannel.NotifyFxChanged();
             _vm.SaveConfig();
         }
@@ -641,34 +581,6 @@ public sealed partial class MainWindow : Window
     {
         if (_vm.SelectedConfigChannel == null) return;
         _vm.SelectedConfigChannel.InputGainDb = 0f;
-        _vm.SaveConfig();
-    }
-
-    private void ResetModalGate_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        _vm.SelectedConfigChannel.Dsp.ResetGate();
-        _vm.SaveConfig();
-    }
-
-    private void ResetModalEq_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        _vm.SelectedConfigChannel.Dsp.ResetEq();
-        _vm.SaveConfig();
-    }
-
-    private void ResetModalComp_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        _vm.SelectedConfigChannel.Dsp.ResetComp();
-        _vm.SaveConfig();
-    }
-
-    private void ResetModalLimiter_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.SelectedConfigChannel == null) return;
-        _vm.SelectedConfigChannel.Dsp.ResetLimiter();
         _vm.SaveConfig();
     }
 
@@ -741,15 +653,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenMasterBusFxFromSettings_Click(object sender, RoutedEventArgs e)
     {
-        var tempMasterChannel = new ChannelStripModel
-        {
-            Name = "Personal Mix Master Bus",
-            Icon = "🎧",
-            Dsp = _vm.Config.MonitorMasterDsp
-        };
-        var fxWin = new FxChainWindow(tempMasterChannel, _vm.Engine.MonitorMasterDsp, _vm.DiscoveredVstPlugins);
-        fxWin.Closed += (_, _) => _vm.SaveConfig();
-        fxWin.Activate();
+        OpenFxRack("Personal Mix master", _vm.Config.MonitorMasterFx);
     }
 
     private void ApplyGlobalBuiltInPreset_Click(object sender, RoutedEventArgs e)
@@ -758,7 +662,7 @@ public sealed partial class MainWindow : Window
         {
             foreach (var ch in _vm.Channels)
             {
-                ch.Dsp.ApplyPreset(presetKey);
+                ch.Fx.ApplyPreset(presetKey);
                 ch.NotifyFxChanged();
             }
             _vm.SaveConfig();
@@ -825,15 +729,7 @@ public sealed partial class MainWindow : Window
 
     private void OpenMonitorMasterFx_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        var tempMasterChannel = new ChannelStripModel
-        {
-            Name = "Personal Mix Master Bus",
-            Icon = "🎧",
-            Dsp = _vm.Config.MonitorMasterDsp
-        };
-        var fxWin = new FxChainWindow(tempMasterChannel, _vm.Engine.MonitorMasterDsp, _vm.DiscoveredVstPlugins);
-        fxWin.Closed += (_, _) => _vm.SaveConfig();
-        fxWin.Activate();
+        OpenFxRack("Personal Mix master", _vm.Config.MonitorMasterFx);
     }
 
     #endregion

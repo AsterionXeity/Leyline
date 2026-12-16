@@ -365,6 +365,7 @@ public sealed class ChannelStripModel : ObservableObject
     private bool _isLinked;
     private DspChainModel _dsp = new();
     private ObservableCollection<VstSlotModel> _vstSlots = new();
+    private FxChainModel? _fx;
     private ObservableCollection<AssignedAppModel> _assignedApps = new();
 
     private float _peakLeft;
@@ -601,10 +602,21 @@ public sealed class ChannelStripModel : ObservableObject
         set => SetProperty(ref _dsp, value);
     }
 
+    /// <summary>Settings from before the effects rack. Read once to build <see cref="Fx"/>; no longer used.</summary>
     public ObservableCollection<VstSlotModel> VstSlots
     {
         get => _vstSlots;
         set => SetProperty(ref _vstSlots, value);
+    }
+
+    /// <summary>
+    /// The channel's effect chain. A config saved before the rack has none: it is built from <see cref="Dsp"/> and
+    /// <see cref="VstSlots"/> the first time it is read (after the config has loaded).
+    /// </summary>
+    public FxChainModel Fx
+    {
+        get => _fx ??= FxChainModel.FromLegacy(_dsp, _vstSlots);
+        set => SetProperty(ref _fx, value);
     }
 
     public ObservableCollection<AssignedAppModel> AssignedApps
@@ -614,7 +626,7 @@ public sealed class ChannelStripModel : ObservableObject
     }
 
     [JsonIgnore]
-    public int ActiveFxCount => Dsp.ActiveCount + VstSlots.Count(v => v.IsEnabled);
+    public int ActiveFxCount => Fx.ActiveCount;
 
     [JsonIgnore]
     public bool HasActiveFx => ActiveFxCount > 0;
