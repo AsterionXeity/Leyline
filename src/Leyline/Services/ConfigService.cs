@@ -128,9 +128,9 @@ public static class ConfigService
     public static List<OutputMixBusModel> CreateDefaultMixBuses() =>
     [
         new OutputMixBusModel { Id = "personal", Name = "Personal Mix",       Icon = "🎧", IsListeningTarget = true },
-        new OutputMixBusModel { Id = "stream",   Name = "Stream Mix",         Icon = "📡" },
-        new OutputMixBusModel { Id = "discord",  Name = "Discord Record Mix", Icon = "👥" },
-        new OutputMixBusModel { Id = "micrec",   Name = "Mic Rec Mix",        Icon = "🎙️" }
+        new OutputMixBusModel { Id = "stream",   Name = "Bus 1",              Icon = "📡" },
+        new OutputMixBusModel { Id = "discord",  Name = "Bus 2",              Icon = "👥" },
+        new OutputMixBusModel { Id = "micrec",   Name = "Bus 3",              Icon = "🎙️" }
     ];
 
     public static AppConfig CreateDefaultConfig()

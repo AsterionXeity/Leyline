@@ -123,7 +123,7 @@ public sealed class VirtualAudioHost : ICableHost
             return;
         }
         Task.Run(Attach);
-        _underrunWatch = new Timer(_ => LogUnderruns(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        _underrunWatch = new Timer(_ => { LogUnderruns(); PickUpLateDevices(); }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     Timer? _underrunWatch;
@@ -153,6 +153,7 @@ public sealed class VirtualAudioHost : ICableHost
         if (usbip != null && _port is int port)
             RunUsbip(usbip, $"detach -p {port}", 5000);
         _port = null;
+        _lateSince = null;
         _underrunWatch?.Dispose();
         _underrunWatch = null;
         _server.Stop();
@@ -250,6 +251,58 @@ public sealed class VirtualAudioHost : ICableHost
         });
     }
 
+    int _lateCheck;   // 1 while a check runs (the timer can fire again before a slow one ends)
+
+    // Windows sometimes takes minutes to finish a device (seen: 3 or 4 of 8 still missing after the 60 s Attach
+    // waits). They arrive later on their own, so keep looking while any is missing, instead of reporting it missing
+    // until the next reconnect.
+    void PickUpLateDevices()
+    {
+        bool waiting = _lateSince != null;
+        // Busy with something else (starting, plugging in): not now
+        if (_port == null || (IsBusy && !waiting)) return;
+        if (MissingCables.Count == 0)
+        {
+            if (waiting) { _lateSince = null; SetStage("All devices are ready", busy: false); }
+            return;
+        }
+        if (Interlocked.Exchange(ref _lateCheck, 1) == 1) return;
+        try
+        {
+            var before = MissingCables.Select(c => c.Name).ToList();
+            EndpointNames.Apply(Cables);
+            Rescan();
+            if (_port == null || (IsBusy && _lateSince == null)) return;
+            var still = MissingCables.Select(c => c.Name).ToList();
+            if (still.Count < before.Count)
+                _log($"arrived late: {string.Join(", ", before.Except(still))}{(still.Count > 0 ? $" (still waiting for: {string.Join(", ", still)})" : "")}");
+            if (still.Count == 0)
+            {
+                _lateSince = null;
+                SetStage("All devices are ready", busy: false);
+            }
+            else if (_lateSince is DateTime since && DateTime.UtcNow - since > LateWait)
+            {
+                // Given up waiting (keeps looking all the same): the popup shows them as missing, with Reconnect
+                _lateSince = null;
+                _log($"still not there after {LateWait.TotalMinutes:0} minutes: {string.Join(", ", still)}");
+                SetStage($"Windows set up {Cables.Count - still.Count} of {Cables.Count} devices. Missing: {string.Join(", ", still)}", busy: false);
+            }
+            else if (still.Count < before.Count)
+                SetStage(_lateSince != null
+                    ? $"Windows is still setting up {string.Join(", ", still)}: this can take a few minutes"
+                    : $"Windows set up {Cables.Count - still.Count} of {Cables.Count} devices. Missing: {string.Join(", ", still)}", busy: _lateSince != null);
+        }
+        catch (Exception ex)
+        {
+            _log($"late device check: {ex.Message}");
+        }
+        finally
+        {
+            Volatile.Write(ref _lateCheck, 0);
+        }
+    }
+
     // Read the endpoints again (after one was turned on or off)
     void Rescan()
     {
@@ -324,7 +377,18 @@ public sealed class VirtualAudioHost : ICableHost
         foreach (Match m in Regex.Matches(ports, @"Port (\d+):[^\n]*\n[^\n]*\(1209:5401\)", RegexOptions.IgnoreCase))
             RunUsbip(usbip, $"detach -p {int.Parse(m.Groups[1].Value)}", 5000);
 
-        string result = RunUsbip(usbip, $"attach -r 127.0.0.1 -b {UsbIpServer.BusId}", 15000);
+        // low-latency: usbip-win2 takes the audio in the network stack's receive callbacks. Its default (zero-copy)
+        // waits for it on a kernel thread of normal priority, which a busy PC starves for tens of milliseconds: the
+        // playback cables then run dry (measured: 221 stalls over 20 ms in 30 s at full CPU load, none with this).
+        // usbip-win2 before 0.9.8 has no such option: attach the old way there.
+        string mode = "low-latency receive";
+        string result = RunUsbip(usbip, $"attach -r 127.0.0.1 -b {UsbIpServer.BusId} --receive-mode low-latency", 15000);
+        if (result.Contains("receive-mode", StringComparison.OrdinalIgnoreCase) &&
+            !Regex.IsMatch(result, @"attached to port", RegexOptions.IgnoreCase))
+        {
+            mode = "default receive: usbip-win2 too old for low-latency";
+            result = RunUsbip(usbip, $"attach -r 127.0.0.1 -b {UsbIpServer.BusId}", 15000);
+        }
         var attached = Regex.Match(result, @"attached to port (\d+)", RegexOptions.IgnoreCase);
         if (!attached.Success)
         {
@@ -333,11 +397,10 @@ public sealed class VirtualAudioHost : ICableHost
             return;
         }
         _port = int.Parse(attached.Groups[1].Value);
-        _log($"attached on usbip port {_port}");
+        _log($"attached on usbip port {_port} ({mode})");
 
         // Windows installs the device and creates its endpoints over the next seconds: name them and report them
         var found = new Dictionary<int, string>();   // every endpoint there, turned on or off
-        int onlySystemMissingSince = -1;
         for (int i = 0; i < 60 && _port != null; i++)
         {
             SetStage($"Windows is setting up the devices ({found.Count} of {Cables.Count} ready)", busy: true);
@@ -351,53 +414,40 @@ public sealed class VirtualAudioHost : ICableHost
                 {
                     SetEndpoints(active, off);
                     SetStage("All devices are ready", busy: false);
-                    _autoReconnects = 0;
                     return;
                 }
                 // Use the ones that are there already, as they come: channels and apps on them start right away
                 // (one missing device shouldn't hold up the rest)
                 if (found.Count > 0)
                     SetEndpoints(active, off);
-                // Only System is missing a few seconds after the rest came: it won't come this time, reconnect now
-                if (found.Count == Cables.Count - 1 && !found.ContainsKey(0))
-                {
-                    if (onlySystemMissingSince < 0)
-                        onlySystemMissingSince = i;
-                    else if (i - onlySystemMissingSince >= 5)
-                        break;
-                }
-                else
-                    onlySystemMissingSince = -1;
             }
             catch (Exception ex)
             {
                 _log($"endpoint naming: {ex.Message}");
             }
         }
-        var missing = Cables.Where((_, index) => !found.ContainsKey(index)).Select(c => c.Name);
-        _log($"the device's endpoints did not all appear (missing: {string.Join(", ", missing)})");
+        var missing = Cables.Where((_, index) => !found.ContainsKey(index)).Select(c => c.Name).ToList();
+        _log($"the device's endpoints did not all appear in 60 s (missing: {string.Join(", ", missing)}): still waiting for them");
         if (found.Count > 0)
             Rescan();
-        SetStage(found.Count > 0
-            ? $"Windows set up {found.Count} of {Cables.Count} devices. Missing: {string.Join(", ", missing)}"
-            : "Windows didn't set up any of Leyline's devices. Try Reconnect.", busy: false);
-
-        // System carries everything without a channel of its own (Desktop): without it most sound bypasses
-        // Leyline. Windows usually creates it on a second try, so plug the sound card in again by itself (twice at most).
-        if (!found.ContainsKey(0) && _autoReconnects < 2 && _port != null)
+        if (found.Count == 0)
         {
-            _autoReconnects++;
-            _log($"{Cables[0].Name} is missing: reconnecting by itself (try {_autoReconnects} of 2)");
-            SetStage($"{Cables[0].Name} didn't appear: reconnecting (try {_autoReconnects} of 2)", busy: true);
-            Task.Run(() =>
-            {
-                Stop();
-                Start();
-            });
+            SetStage("Windows didn't set up any of Leyline's devices. Try Reconnect.", busy: false);
+            return;
         }
+        // Windows creates the playback endpoints one at a time, sometimes a minute or two apart (System, the first
+        // one, comes last): they come on their own. Plugging the card in again doesn't hurry Windows (measured: its
+        // queue carried on through two reconnects), so wait for them; PickUpLateDevices reports each as it comes.
+        _lateSince = DateTime.UtcNow;
+        SetStage($"Windows is still setting up {string.Join(", ", missing)}: this can take a few minutes", busy: true);
     }
 
-    int _autoReconnects;
+    /// <summary>When the wait for devices Windows finishes late began (null: not waiting).</summary>
+    DateTime? _lateSince;
+
+    /// <summary>How long devices Windows hasn't finished count as on their way, before they count as missing.</summary>
+    static readonly TimeSpan LateWait = TimeSpan.FromMinutes(10);
+
 
     /// <summary>Turned-on cables whose Windows device hasn't appeared (none when all are up, all when not attached).</summary>
     public IReadOnlyList<VirtualCable> MissingCables

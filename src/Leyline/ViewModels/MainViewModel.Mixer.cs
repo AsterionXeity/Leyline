@@ -99,8 +99,45 @@ public sealed partial class MainViewModel
             ListeningMixIndex--;
         if (mix.IsDeviceMix)
             ApplyDeviceMixes();
+        else
+            NumberBuses();
         SaveConfig();
         StatusBannerText = $"Removed {mix.Name}.";
+    }
+
+    /// <summary>The buses: every mix except Personal (index 0) and the listening devices' mixes.</summary>
+    private IEnumerable<OutputMixBusModel> Buses() => MixBuses.Skip(1).Where(m => !m.IsDeviceMix);
+
+    private int BusCount() => Buses().Count();
+
+    private static readonly System.Text.RegularExpressions.Regex AutoBusName =
+        new(@"^(Bus|Custom Mix) \d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Buses that still carry a numbered name ("Bus 5", or the old "Custom Mix 5") are numbered by where they sit:
+    /// Bus 1, Bus 2 and so on. A bus you named yourself keeps its name.
+    /// </summary>
+    public void NumberBuses()
+    {
+        int n = 0;
+        foreach (var bus in Buses().ToList())
+        {
+            n++;
+            if (AutoBusName.IsMatch(bus.Name) && bus.Name != $"Bus {n}")
+                bus.Name = $"Bus {n}";
+        }
+    }
+
+    /// <summary>Renames a bus (or another listening device's mix). A blank name puts its number back.</summary>
+    public void RenameMix(OutputMixBusModel mix, string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0)
+            name = mix.IsDeviceMix ? mix.Name : $"Bus {Buses().ToList().IndexOf(mix) + 1}";
+        if (name == mix.Name)
+            return;
+        mix.Name = name;
+        SaveConfig();
     }
 
     // ---- Solo ---------------------------------------------------------------------------------------------------
@@ -164,6 +201,12 @@ public sealed partial class MainViewModel
         AddAppToChannel(channel, displayName, processName, processId);
         UpdateChannelRoutedAppCounts();
     }
+
+    /// <summary>
+    /// An app's real name, program and icon source: from the running process when it plays (<paramref name="processId"/>
+    /// not 0), else from what Leyline learned before or how it is installed. The same lookup the setup uses.
+    /// </summary>
+    public KnownAppInfo AppInfo(string processName, uint processId) => KnownApp(processName, processId);
 
     /// <summary>Installed apps Leyline knows (Steam / Epic games, voice, music and browser programs, apps seen before).</summary>
     public List<KnownAppInfo> KnownInstalledApps() =>

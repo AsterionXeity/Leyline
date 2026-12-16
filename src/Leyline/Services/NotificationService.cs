@@ -89,6 +89,18 @@ public static class NotificationService
             .AddText("Your audio keeps routing in the background. Open Leyline from the system tray icon."));
     }
 
+    /// <summary>Saved devices Windows doesn't have right now (unplugged, turned off or renamed by a driver update).</summary>
+    public static void ShowDevicesMissing(IReadOnlyList<string> devices)
+    {
+        if (devices.Count == 0)
+            return;
+        string title = devices.Count == 1 ? "A saved device is missing" : $"{devices.Count} saved devices are missing";
+        string list = string.Join(", ", devices.Take(3)) + (devices.Count > 3 ? $" and {devices.Count - 3} more" : "");
+        Show(new AppNotificationBuilder()
+            .AddText(title)
+            .AddText($"{list}. Plug it back in, or pick a replacement on its channel."));
+    }
+
     /// <summary>Plugin scan progress; <paramref name="done"/> of <paramref name="total"/> plugins checked.</summary>
     public static void ReportScanProgress(int done, int total, string lastPlugin)
     {
