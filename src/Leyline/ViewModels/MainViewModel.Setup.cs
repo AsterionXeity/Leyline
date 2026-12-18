@@ -73,8 +73,13 @@ public sealed partial class MainViewModel
     public List<AudioDeviceInfo> SetupListenChoices() =>
         RenderDevices.Where(d => !d.IsNone && !IsLeylineDevice(d)).ToList();
 
+    // Only Leyline's own devices (and the old Leyline / VoidPatch copies) are left out. Other virtual devices, such
+    // as Steam Streaming Speakers and Microphone, VB-Audio CABLE or VoiceMeeter, are real choices: you can listen on
+    // them or record from them.
     private static bool IsLeylineDevice(AudioDeviceInfo d) =>
-        d.IsVirtual || d.Name.Contains($"({LeylineDriverService.DeviceName})", StringComparison.OrdinalIgnoreCase) ||
+        d.Name.Contains($"({LeylineDriverService.DeviceName})", StringComparison.OrdinalIgnoreCase) ||
+        d.Name.Contains("Leyline", StringComparison.OrdinalIgnoreCase) ||
+        d.Name.Contains("VoidPatch", StringComparison.OrdinalIgnoreCase) ||
         OtherVirtualAudio.Any(v => d.Name.Contains(v, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Other apps' virtual devices: not something you plug in or listen on.</summary>

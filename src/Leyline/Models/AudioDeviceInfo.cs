@@ -20,7 +20,9 @@ public sealed class AudioDeviceInfo
 
     public string DisplayBadge => IsNone
         ? "OFF"
-        : (IsVirtual ? "LEYLINE" : (Kind == AudioEndpointKind.CaptureInput ? "INPUT" : "OUTPUT"));
+        : Name.Contains("Leyline", StringComparison.OrdinalIgnoreCase) ? "LEYLINE"
+        : IsVirtual ? "VIRTUAL"
+        : (Kind == AudioEndpointKind.CaptureInput ? "INPUT" : "OUTPUT");
 
     public static AudioDeviceInfo CreateNone(string label = "None (Unselected)") => new()
     {
