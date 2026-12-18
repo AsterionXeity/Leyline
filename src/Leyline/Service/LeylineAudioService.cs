@@ -124,6 +124,138 @@ public sealed class LeylineAudioService
         return Sc(log.Log, "sc.exe", $"delete {ServiceName}");
     }
 
+    // ---- State and start/restart from the app ---------------------------------------------------------------------
+
+    /// <summary>What Windows says about the service. Asking needs no administrator rights.</summary>
+    public static ServiceRunState QueryState()
+    {
+        IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
+        if (scm == IntPtr.Zero)
+            return ServiceRunState.Unknown;
+        try
+        {
+            IntPtr svc = OpenServiceW(scm, ServiceName, SERVICE_QUERY_STATUS);
+            if (svc == IntPtr.Zero)
+                return Marshal.GetLastWin32Error() == ERROR_SERVICE_DOES_NOT_EXIST ? ServiceRunState.NotInstalled : ServiceRunState.Unknown;
+            try
+            {
+                if (!QueryServiceStatus(svc, out var status))
+                    return ServiceRunState.Unknown;
+                return status.CurrentState switch
+                {
+                    SERVICE_STOPPED => ServiceRunState.Stopped,
+                    SERVICE_START_PENDING => ServiceRunState.Starting,
+                    SERVICE_STOP_PENDING => ServiceRunState.Stopping,
+                    SERVICE_RUNNING => ServiceRunState.Running,
+                    _ => ServiceRunState.Unknown,
+                };
+            }
+            finally
+            {
+                CloseServiceHandle(svc);
+            }
+        }
+        finally
+        {
+            CloseServiceHandle(scm);
+        }
+    }
+
+    /// <summary>
+    /// Starts the service, or restarts it (<paramref name="restart"/>), with administrator rights: Windows asks once.
+    /// Runs Windows' own tools through cmd.exe rather than another Leyline.exe, so nothing of Leyline's is left
+    /// running elevated. Blocks until done (up to about 2 minutes): call it off the UI thread.
+    /// <para>
+    /// A restart unplugs the sound card, and replugging it on the same usbip-win2 controller can leave Windows
+    /// refusing every Leyline device ("device in use", 0x8889000A) until a reboot. So a restart also resets
+    /// usbip-win2's virtual USB controller and Windows Audio in between, which clears that state (all other sound
+    /// pauses for a few seconds).
+    /// </para>
+    /// </summary>
+    /// <returns>True when the service is running afterwards. <paramref name="message"/> says what happened.</returns>
+    public static bool StartElevated(bool restart, out string message)
+    {
+        string sys = Environment.SystemDirectory;
+        string net = $"\"{Path.Combine(sys, "net.exe")}\"";
+        string commands;
+        if (restart)
+        {
+            var steps = new List<string> { $"{net} stop {ServiceName}" };
+            if (FindUsbipController() is { } controller)
+            {
+                steps.Add($"\"{Path.Combine(sys, "pnputil.exe")}\" /restart-device \"{controller}\"");
+                steps.Add($"\"{Path.Combine(sys, "PING.EXE")}\" -n 4 127.0.0.1 >nul");   // give the controller ~3 s
+            }
+            // Stopping the endpoint builder stops Windows Audio with it; starting Leyline Audio starts both again
+            steps.Add($"{net} stop AudioEndpointBuilder /y");
+            steps.Add($"{net} start Audiosrv");
+            steps.Add($"{net} start {ServiceName}");
+            commands = string.Join(" & ", steps);
+        }
+        else
+        {
+            commands = $"{net} start {ServiceName}";
+        }
+        try
+        {
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.Combine(sys, "cmd.exe"),
+                Arguments = $"/d /s /c \"{commands}\"",
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+            });
+            proc?.WaitForExit(120000);
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)   // ERROR_CANCELLED
+        {
+            message = "Not started: Windows' administrator prompt was cancelled.";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            message = $"Could not start it: {ex.Message}";
+            return false;
+        }
+
+        // net.exe returns once Windows has the service running, or gives up; check what Windows says
+        var deadline = DateTime.Now.AddSeconds(10);
+        ServiceRunState state;
+        while ((state = QueryState()) is ServiceRunState.Starting or ServiceRunState.Stopping && DateTime.Now < deadline)
+            Thread.Sleep(250);
+        bool ok = state == ServiceRunState.Running;
+        message = ok
+            ? (restart ? "Restarted the Leyline Audio service." : "Started the Leyline Audio service.")
+            : $"The Leyline Audio service did not start (Windows says: {state}). See the service log.";
+        return ok;
+    }
+
+    /// <summary>
+    /// The device instance of usbip-win2's virtual USB controller ("USBip 3.X Emulated Host Controller", hardware ID
+    /// ROOT\USBIP_WIN2\UDE), e.g. ROOT\USB\0001, or null when none is found. Reads the registry: no admin rights.
+    /// </summary>
+    public static string? FindUsbipController()
+    {
+        try
+        {
+            using var root = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\ROOT\USB");
+            if (root == null)
+                return null;
+            foreach (string sub in root.GetSubKeyNames())
+            {
+                using var key = root.OpenSubKey(sub);
+                if (key?.GetValue("HardwareID") is string[] ids
+                    && ids.Any(id => id.Equals(@"ROOT\USBIP_WIN2\UDE", StringComparison.OrdinalIgnoreCase)))
+                    return $@"ROOT\USB\{sub}";
+            }
+        }
+        catch
+        {
+        }
+        return null;
+    }
+
     // %ProgramData%\Leyline: the service (LocalService, one of Users) writes its log and switches there
     static void PrepareDataFolder(Action<string> log)
     {
@@ -527,4 +659,21 @@ public sealed class LeylineAudioService
     static extern bool SetServiceStatus(IntPtr handle, ref SERVICE_STATUS status);
 
     [DllImport("kernel32")] static extern bool AllocConsole();
+
+    const int SC_MANAGER_CONNECT = 0x0001, SERVICE_QUERY_STATUS = 0x0004, ERROR_SERVICE_DOES_NOT_EXIST = 1060;
+
+    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr OpenSCManagerW(string? machine, string? database, int access);
+
+    [DllImport("advapi32", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr OpenServiceW(IntPtr scm, string name, int access);
+
+    [DllImport("advapi32", SetLastError = true)]
+    static extern bool QueryServiceStatus(IntPtr service, out SERVICE_STATUS status);
+
+    [DllImport("advapi32", SetLastError = true)]
+    static extern bool CloseServiceHandle(IntPtr handle);
 }
+
+/// <summary>The Leyline Audio service as Windows sees it.</summary>
+public enum ServiceRunState { Unknown, NotInstalled, Stopped, Starting, Stopping, Running }

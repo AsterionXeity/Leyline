@@ -884,6 +884,8 @@ public sealed partial class MainWindow
             if (checkSetup)
                 _lastSetupCheckMs = now;
             SyncMixer(checkSetup);
+            if (checkSetup)
+                MaybeAskToStartService();
         }
     }
 
@@ -1472,7 +1474,28 @@ public sealed partial class MainWindow
 
             // Actions
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            if (!host.IsReady && !host.IsBusy)
+            if (_serviceActionMessage != null)
+                panel.Children.Add(Text(_serviceActionMessage, 11.5, "TextSecondaryBrush"));
+            if (host is Leyline.Service.ServiceCableHost { IsOutOfReach: true }
+                && Leyline.Service.LeylineAudioService.QueryState() is var serviceState
+                && serviceState != Leyline.Service.ServiceRunState.NotInstalled)
+            {
+                // Talking to the service can't help when it isn't there: start (or restart) it in Windows
+                bool restart = serviceState is Leyline.Service.ServiceRunState.Running or Leyline.Service.ServiceRunState.Stopping;
+                var start = new Button
+                {
+                    Content = _serviceActionRunning ? "Waiting for Windows…" : restart ? "Restart the service" : "Start the service",
+                    Style = Style("MatPrimaryBtn"),
+                    Padding = new Thickness(12, 6, 12, 6),
+                    IsEnabled = !_serviceActionRunning,
+                };
+                ToolTipService.SetToolTip(start, restart
+                    ? "Replugs Leyline's devices and resets Windows Audio (all sound pauses for a few seconds). Windows asks for administrator permission."
+                    : "Windows asks for administrator permission");
+                start.Click += (_, _) => StartLeylineService(restart, Fill);
+                actions.Children.Add(start);
+            }
+            else if (!host.IsReady && !host.IsBusy)
             {
                 var reconnect = new Button { Content = "Reconnect devices", Style = Style("MatPrimaryBtn"), Padding = new Thickness(12, 6, 12, 6) };
                 reconnect.Click += (_, _) => { _vm.ReconnectDevices(); Fill(); };
@@ -1490,6 +1513,14 @@ public sealed partial class MainWindow
             };
             log.VerticalAlignment = VerticalAlignment.Center;
             actions.Children.Add(log);
+            if (host is Leyline.Service.ServiceCableHost { IsOutOfReach: false } && !_serviceActionRunning)
+            {
+                // Connected: a restart is still at hand for when Windows' side of the devices gets stuck
+                var restartLink = new HyperlinkButton { Content = "Restart the service", Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+                ToolTipService.SetToolTip(restartLink, "For when apps play into Leyline's devices but nothing is heard. Replugs Leyline's devices and resets Windows Audio (all sound pauses for a few seconds). Windows asks for administrator permission.");
+                restartLink.Click += (_, _) => StartLeylineService(restart: true, Fill);
+                actions.Children.Add(restartLink);
+            }
             if (host is Leyline.Service.ServiceCableHost)
             {
                 var serviceLog = new HyperlinkButton { Content = "Open the service log", Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
@@ -1507,6 +1538,92 @@ public sealed partial class MainWindow
         flyout.Closed += (_, _) => timer.Stop();
         Fill();
         flyout.ShowAt(anchor);
+    }
+
+    // ---- Starting the Leyline Audio service -----------------------------------------------------------------------
+
+    private bool _serviceActionRunning;
+    private string? _serviceActionMessage;
+    private bool _serviceAsked;
+    private bool _serviceAskOpen;
+
+    /// <summary>Starts or restarts the service (Windows asks for administrator permission), off the UI thread.</summary>
+    private void StartLeylineService(bool restart, Action? refresh = null)
+    {
+        if (_serviceActionRunning)
+            return;
+        _serviceActionRunning = true;
+        _serviceActionMessage = null;
+        refresh?.Invoke();
+        Task.Run(() =>
+        {
+            bool ok = Leyline.Service.LeylineAudioService.StartElevated(restart, out string message);
+            LeylineDriverService.Log($"{(restart ? "restart" : "start")} the Leyline Audio service: {(ok ? "ok" : "failed")} - {message}");
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _serviceActionRunning = false;
+                _serviceActionMessage = $"{DateTime.Now:HH:mm:ss}  {message}";
+                refresh?.Invoke();
+            });
+        });
+    }
+
+    /// <summary>
+    /// Once per outage, while the window is open: the service has been out of reach for 15 s, so ask whether to
+    /// start (or restart) it. Saying no is remembered until the service comes back.
+    /// </summary>
+    private void MaybeAskToStartService()
+    {
+        if (LeylineCableService.Host is not Leyline.Service.ServiceCableHost host)
+            return;
+        if (!host.IsOutOfReach)
+        {
+            _serviceAsked = false;
+            return;
+        }
+        if (_serviceAsked || _serviceAskOpen || _serviceActionRunning || RootGrid.XamlRoot == null || _appWindow?.IsVisible != true)
+            return;
+        var state = Leyline.Service.LeylineAudioService.QueryState();
+        if (state is Leyline.Service.ServiceRunState.NotInstalled or Leyline.Service.ServiceRunState.Starting)
+            return;
+        _serviceAsked = true;
+        _ = AskToStartServiceAsync(restart: state is Leyline.Service.ServiceRunState.Running or Leyline.Service.ServiceRunState.Stopping);
+    }
+
+    private async Task AskToStartServiceAsync(bool restart)
+    {
+        _serviceAskOpen = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme,
+                Title = restart ? "The Leyline Audio service isn't answering" : "The Leyline Audio service isn't running",
+                Content = new TextBlock
+                {
+                    Text = "Leyline's devices (System, Game, Browser and the rest) run through this service, so apps " +
+                           "playing into them can't be heard right now.\n\n" +
+                           (restart ? "Restart it? All sound pauses for a few seconds while Windows Audio resets. " : "Start it? ") + "Windows will ask for administrator permission.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = restart ? "Restart the service" : "Start the service",
+                CloseButtonText = "Not now",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                StartLeylineService(restart);
+        }
+        catch (Exception ex)
+        {
+            // Another dialog was open: ask again on the next check
+            _serviceAsked = false;
+            LeylineDriverService.Log($"service prompt not shown: {ex.Message}");
+        }
+        finally
+        {
+            _serviceAskOpen = false;
+        }
     }
 
     private static string Ago(DateTime at)

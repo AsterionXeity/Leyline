@@ -46,15 +46,29 @@ public sealed class ServiceCableHost : ICableHost
 
     public bool IsReady => _status?.Ready == true;
 
-    public string Stage => _status?.Stage ?? (WaitingLong
-        ? "The Leyline Audio service isn't running. Start it in Windows Services, or reinstall Leyline."
-        : "Connecting to the Leyline Audio service");
+    public string Stage => _status?.Stage ?? (!WaitingLong
+        ? "Connecting to the Leyline Audio service"
+        : LeylineAudioService.QueryState() switch
+        {
+            ServiceRunState.Stopped => "The Leyline Audio service isn't running",
+            ServiceRunState.Starting => "The Leyline Audio service is starting",
+            ServiceRunState.Stopping => "The Leyline Audio service is stopping",
+            ServiceRunState.Running => "The Leyline Audio service is running but not answering",
+            ServiceRunState.NotInstalled => "The Leyline Audio service isn't installed. Reinstall Leyline to put it back.",
+            _ => "The Leyline Audio service isn't running",
+        });
 
     public bool IsBusy => _status?.Busy ?? !WaitingLong;
 
     public DateTime StageSince => _status?.StageSince ?? _disconnectedSince;
 
     bool WaitingLong => DateTime.Now - _disconnectedSince > TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Not connected for a while: the service is stopped, stuck or missing. The window offers to start or restart
+    /// it (<see cref="LeylineAudioService.StartElevated"/>).
+    /// </summary>
+    public bool IsOutOfReach => _status == null && WaitingLong;
 
     /// <summary>The service's own version, or null while not connected.</summary>
     public string? ServiceVersion => _status?.Version;
