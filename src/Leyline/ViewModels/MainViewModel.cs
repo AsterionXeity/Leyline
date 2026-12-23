@@ -1087,7 +1087,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // Channels from older configs (and app channels) get a cable from their name.
         if (string.IsNullOrWhiteSpace(channel.CableId))
-            channel.CableId = GuessCableForChannel(channel.Name) ?? string.Empty;
+        {
+            string? guess = GuessCableForChannel(channel.Name);
+            // Stream Apps came later: only one channel can read it, so a second streaming channel stays without
+            if (guess == "StreamApps" && Config.Channels.Any(c => c != channel && c.CableId == guess))
+                guess = null;
+            channel.CableId = guess ?? string.Empty;
+        }
 
         var cable = LeylineCableService.Find(channel.CableId);
         if (cable == null || cable.IsMixOutput)
@@ -1117,6 +1123,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Has("Browser") || Has("Chrome") || Has("Firefox") || Has("Edge")) return "Browser";
         if (Has("Music") || Has("Spotify")) return "Music";
         if (Has("Voice") || Has("Discord")) return "VoiceChat";
+        if (Has("OBS") || name.Trim().Equals("Stream", StringComparison.OrdinalIgnoreCase)) return "StreamApps";
         return null;
     }
 
