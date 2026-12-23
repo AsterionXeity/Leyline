@@ -964,8 +964,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AllDevices.Add(d);
             if (d.Kind == AudioEndpointKind.CaptureInput)
             {
-                CaptureDevices.Add(d);
-                CaptureDevicesWithNone.Add(d);
+                // Leyline's own recording devices carry its mixes, so they are never an input (sound would come back)
+                if (!IsLeylineDevice(d))
+                {
+                    CaptureDevices.Add(d);
+                    CaptureDevicesWithNone.Add(d);
+                }
             }
             else
             {
@@ -987,6 +991,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var picked = ListenDevices.FirstOrDefault(d => d.Id == Config.MonitorOutputDeviceId);
         _selectedMonitorDevice = picked
             ?? ListenDevices.FirstOrDefault(d => d.IsDefault)
+            ?? ListenDevices.FirstOrDefault(d => !d.IsVirtual)
             ?? ListenDevices.FirstOrDefault()
             ?? noneRender;
         if (string.IsNullOrWhiteSpace(Config.MonitorOutputDeviceId) && !_selectedMonitorDevice.IsNone)

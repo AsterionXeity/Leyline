@@ -31,7 +31,7 @@ public sealed class AudioEngine : IDisposable
     private readonly MasterBusSampleProvider _discordMasterProvider;
     private readonly MasterBusSampleProvider _micRecMasterProvider;
 
-    private WasapiOut? _monitorOut;
+    private IWavePlayer? _monitorOut;
     private IWavePlayer? _streamOut;     // a Windows device, or a Leyline cable (CableOutput)
     private IWavePlayer? _micRecOut;
     private IWavePlayer? _discordOut;    // Leyline's "Discord Record" cable (OBS can record the Discord Record Mix)
@@ -43,7 +43,7 @@ public sealed class AudioEngine : IDisposable
     private readonly List<string>[] _extraOutputIds = [new(), new(), new(), new()];
     private readonly List<ExtraOutput> _extraOutputs = new();
 
-    private sealed record ExtraOutput(int Mix, string DeviceId, WasapiOut Output, BufferedWaveProvider? Tap);
+    private sealed record ExtraOutput(int Mix, string DeviceId, IWavePlayer Output, BufferedWaveProvider? Tap);
 
     /// <summary>A mix of its own for one listening device (the setup's "where do you hear each" columns).</summary>
     public sealed record DeviceMixSpec(string MixId, string DeviceId, Func<float> Volume);
@@ -241,7 +241,7 @@ public sealed class AudioEngine : IDisposable
                     return;
                 }
 
-                _monitorOut = new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs);
+                _monitorOut = CreateListeningOutput(target);
                 _monitorOut.Init(GetMonitorSource(_listeningMixIndex));
                 _monitorOut.Play();
             }
@@ -446,7 +446,7 @@ public sealed class AudioEngine : IDisposable
                     if (mixIsRead)
                         (source, tap) = mix.AddTap();
 
-                    var output = new WasapiOut(device, AudioClientShareMode.Shared, true, OutputLatencyMs);
+                    var output = CreateListeningOutput(device);
                     output.Init(source);
                     output.Play();
                     _extraOutputs.Add(new ExtraOutput(mixIndex, deviceId, output, tap));
@@ -480,15 +480,26 @@ public sealed class AudioEngine : IDisposable
                 return;
             }
 
-            _streamOut = CreateMixOutput(deviceId, _streamMasterProvider);
+            _streamOut = CreateMixOutput(deviceId, _streamMasterProvider, recordable: true);
         }
     }
 
     /// <summary>
-    /// Plays a mix into a Leyline cable (a cable device ID, see LeylineCableService.CableDeviceId) or a Windows
-    /// playback device. Null when the device is missing or fails to open.
+    /// An output to a device you listen on. Real devices are kept out of other apps' recordings of the PC, or a full
+    /// screen share in Discord would hold every sound twice (see <see cref="HeadsetOutput"/>). Virtual devices (Steam
+    /// Streaming Speakers, VoiceMeeter) exist to be recorded by their own program, so those play normally.
     /// </summary>
-    private static IWavePlayer? CreateMixOutput(string deviceId, ISampleProvider mix)
+    private static IWavePlayer CreateListeningOutput(MMDevice device) =>
+        IsVirtualEndpointName(device.FriendlyName)
+            ? new WasapiOut(device, AudioClientShareMode.Shared, true, OutputLatencyMs)
+            : new HeadsetOutput(device, OutputLatencyMs);
+
+    /// <summary>
+    /// Plays a mix into a Leyline cable (a cable device ID, see LeylineCableService.CableDeviceId) or a Windows
+    /// playback device. Null when the device is missing or fails to open. <paramref name="recordable"/>: the device is
+    /// there for other programs to record (a Stream output you chose), so they must be able to.
+    /// </summary>
+    private static IWavePlayer? CreateMixOutput(string deviceId, ISampleProvider mix, bool recordable = false)
     {
         try
         {
@@ -503,7 +514,9 @@ public sealed class AudioEngine : IDisposable
                 var target = enumerator.GetDevice(deviceId);
                 if (target == null || target.State != DeviceState.Active || target.DataFlow != DataFlow.Render)
                     return null;
-                output = new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs);
+                output = recordable
+                    ? new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs)
+                    : CreateListeningOutput(target);
             }
             output.Init(mix);
             output.Play();
