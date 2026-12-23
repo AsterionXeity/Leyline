@@ -884,6 +884,8 @@ public sealed partial class MainWindow
             if (checkSetup)
                 _lastSetupCheckMs = now;
             SyncMixer(checkSetup);
+            if (checkSetup)
+                MaybeAskToStartService();
         }
     }
 
@@ -1396,32 +1398,49 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 12, Width = 380, Padding = new Thickness(4) };
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel, MaxHeight = 560 }, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+
+        // Now: built once and only updated, because taking the spinner out of the window restarts its animation
+        var head = new Grid { ColumnSpacing = 10 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        var spinner = new ProgressRing { Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Top };
+        var mark = new FontIcon { FontSize = 16, VerticalAlignment = VerticalAlignment.Top };
+        head.Children.Add(spinner);
+        head.Children.Add(mark);
+        var stage = Text("", 14, "TextPrimaryBrush", semiBold: true);
+        var since = Text("", 11.5, "TextMutedBrush");
+        var runBy = Text("", 11.5, "TextMutedBrush");
+        var now = new StackPanel { Spacing = 2 };
+        now.Children.Add(stage);
+        now.Children.Add(since);
+        now.Children.Add(runBy);
+        Grid.SetColumn(now, 1);
+        head.Children.Add(now);
+        panel.Children.Add(head);
+
+        // Everything below it is filled in again each second
+        var body = new StackPanel { Spacing = panel.Spacing };
+        panel.Children.Add(body);
+
         void Fill()
         {
-            panel.Children.Clear();
+            body.Children.Clear();
             var host = LeylineCableService.Host;
 
-            // Now
-            var head = new Grid { ColumnSpacing = 10 };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.ColumnDefinitions.Add(new ColumnDefinition());
-            FrameworkElement mark = host.IsBusy
-                ? new ProgressRing { IsActive = true, Width = 18, Height = 18 }
-                : new FontIcon { Glyph = host.IsReady ? "\uE73E" : "\uE7BA", FontSize = 16, Foreground = new SolidColorBrush(host.IsReady ? MixerGreen : MixerAmber) };
-            mark.VerticalAlignment = VerticalAlignment.Top;
-            head.Children.Add(mark);
-            var now = new StackPanel { Spacing = 2 };
-            now.Children.Add(Text(host.Stage, 14, "TextPrimaryBrush", semiBold: true));
-            now.Children.Add(Text($"Since {host.StageSince:HH:mm:ss} ({Ago(host.StageSince)})", 11.5, "TextMutedBrush"));
-            now.Children.Add(Text(host is Leyline.Service.ServiceCableHost
+            bool busy = host.IsBusy;
+            spinner.IsActive = busy;
+            spinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            mark.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            mark.Glyph = host.IsReady ? "\uE73E" : "\uE7BA";
+            mark.Foreground = new SolidColorBrush(host.IsReady ? MixerGreen : MixerAmber);
+            stage.Text = host.Stage;
+            since.Text = $"Since {host.StageSince:HH:mm:ss} ({Ago(host.StageSince)})";
+            runBy.Text = host is Leyline.Service.ServiceCableHost
                 ? "Run by the Leyline Audio service: the devices stay while Leyline is closed"
-                : "Run by Leyline: the devices go away when it closes (the Leyline Audio service isn't installed)", 11.5, "TextMutedBrush"));
-            Grid.SetColumn(now, 1);
-            head.Children.Add(now);
-            panel.Children.Add(head);
+                : "Run by Leyline: the devices go away when it closes (the Leyline Audio service isn't installed)";
 
             // Devices
-            panel.Children.Add(SmallLabel("LEYLINE DEVICES"));
+            body.Children.Add(SmallLabel("LEYLINE DEVICES"));
             for (int i = 0; i < LeylineCableService.Cables.Count; i++)
             {
                 var cable = LeylineCableService.Cables[i];
@@ -1442,37 +1461,58 @@ public sealed partial class MainWindow
                     Task.Run(() => host.SetEnabled(index, !on));
                     Fill();
                 };
-                panel.Children.Add(StatusRow(cable.DisplayName, cable.IsMixOutput ? "Recording device: apps can record it" : "Playback device: apps play into it", state, color, toggle));
+                body.Children.Add(StatusRow(cable.DisplayName, cable.IsMixOutput ? "Recording device: apps can record it" : "Playback device: apps play into it", state, color, toggle));
             }
 
             // Apps
             var routes = _vm.AppRouteStatus();
             if (routes.Count > 0)
             {
-                panel.Children.Add(SmallLabel("APPS ON CHANNELS"));
+                body.Children.Add(SmallLabel("APPS ON CHANNELS"));
                 foreach (var (app, device, state) in routes)
-                    panel.Children.Add(StatusRow(app, MainViewModel.ShortDeviceName(device), state,
+                    body.Children.Add(StatusRow(app, MainViewModel.ShortDeviceName(device), state,
                         state == "On it" ? MixerGreen : state == "Moving" ? MixerAmber : MixerRed));
             }
 
             // Listening
-            panel.Children.Add(SmallLabel("LISTENING"));
+            body.Children.Add(SmallLabel("LISTENING"));
             var listen = _vm.SelectedMonitorDevice;
-            panel.Children.Add(StatusRow(listen is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "No device",
+            body.Children.Add(StatusRow(listen is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "No device",
                 $"{MainViewModel.EngineSampleRateKhz} kHz", listen is { IsNone: false } ? "Playing" : "Pick one", listen is { IsNone: false } ? MixerGreen : MixerAmber));
 
             // Latest events
             var recent = host.Recent.TakeLast(6).Reverse().ToList();
             if (recent.Count > 0)
             {
-                panel.Children.Add(SmallLabel("LATEST"));
+                body.Children.Add(SmallLabel("LATEST"));
                 foreach (var (at, text) in recent)
-                    panel.Children.Add(Text($"{at:HH:mm:ss}  {text}", 11.5, "TextSecondaryBrush"));
+                    body.Children.Add(Text($"{at:HH:mm:ss}  {text}", 11.5, "TextSecondaryBrush"));
             }
 
             // Actions
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            if (!host.IsReady && !host.IsBusy)
+            if (_serviceActionMessage != null)
+                body.Children.Add(Text(_serviceActionMessage, 11.5, "TextSecondaryBrush"));
+            if (host is Leyline.Service.ServiceCableHost { IsOutOfReach: true }
+                && Leyline.Service.LeylineAudioService.QueryState() is var serviceState
+                && serviceState != Leyline.Service.ServiceRunState.NotInstalled)
+            {
+                // Talking to the service can't help when it isn't there: start (or restart) it in Windows
+                bool restart = serviceState is Leyline.Service.ServiceRunState.Running or Leyline.Service.ServiceRunState.Stopping;
+                var start = new Button
+                {
+                    Content = _serviceActionRunning ? "Waiting for Windows…" : restart ? "Restart the service" : "Start the service",
+                    Style = Style("MatPrimaryBtn"),
+                    Padding = new Thickness(12, 6, 12, 6),
+                    IsEnabled = !_serviceActionRunning,
+                };
+                ToolTipService.SetToolTip(start, restart
+                    ? "Replugs Leyline's devices and resets Windows Audio (all sound pauses for a few seconds). Windows asks for administrator permission."
+                    : "Windows asks for administrator permission");
+                start.Click += (_, _) => StartLeylineService(restart, Fill);
+                actions.Children.Add(start);
+            }
+            else if (!host.IsReady && !host.IsBusy)
             {
                 var reconnect = new Button { Content = "Reconnect devices", Style = Style("MatPrimaryBtn"), Padding = new Thickness(12, 6, 12, 6) };
                 reconnect.Click += (_, _) => { _vm.ReconnectDevices(); Fill(); };
@@ -1490,6 +1530,14 @@ public sealed partial class MainWindow
             };
             log.VerticalAlignment = VerticalAlignment.Center;
             actions.Children.Add(log);
+            if (host is Leyline.Service.ServiceCableHost { IsOutOfReach: false } && !_serviceActionRunning)
+            {
+                // Connected: a restart is still at hand for when Windows' side of the devices gets stuck
+                var restartLink = new HyperlinkButton { Content = "Restart the service", Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+                ToolTipService.SetToolTip(restartLink, "For when apps play into Leyline's devices but nothing is heard. Replugs Leyline's devices and resets Windows Audio (all sound pauses for a few seconds). Windows asks for administrator permission.");
+                restartLink.Click += (_, _) => StartLeylineService(restart: true, Fill);
+                actions.Children.Add(restartLink);
+            }
             if (host is Leyline.Service.ServiceCableHost)
             {
                 var serviceLog = new HyperlinkButton { Content = "Open the service log", Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
@@ -1500,13 +1548,99 @@ public sealed partial class MainWindow
                 };
                 actions.Children.Add(serviceLog);
             }
-            panel.Children.Add(actions);
+            body.Children.Add(actions);
         }
         timer.Tick += (_, _) => Fill();
         flyout.Opened += (_, _) => timer.Start();
         flyout.Closed += (_, _) => timer.Stop();
         Fill();
         flyout.ShowAt(anchor);
+    }
+
+    // ---- Starting the Leyline Audio service -----------------------------------------------------------------------
+
+    private bool _serviceActionRunning;
+    private string? _serviceActionMessage;
+    private bool _serviceAsked;
+    private bool _serviceAskOpen;
+
+    /// <summary>Starts or restarts the service (Windows asks for administrator permission), off the UI thread.</summary>
+    private void StartLeylineService(bool restart, Action? refresh = null)
+    {
+        if (_serviceActionRunning)
+            return;
+        _serviceActionRunning = true;
+        _serviceActionMessage = null;
+        refresh?.Invoke();
+        Task.Run(() =>
+        {
+            bool ok = Leyline.Service.LeylineAudioService.StartElevated(restart, out string message);
+            LeylineDriverService.Log($"{(restart ? "restart" : "start")} the Leyline Audio service: {(ok ? "ok" : "failed")} - {message}");
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _serviceActionRunning = false;
+                _serviceActionMessage = $"{DateTime.Now:HH:mm:ss}  {message}";
+                refresh?.Invoke();
+            });
+        });
+    }
+
+    /// <summary>
+    /// Once per outage, while the window is open: the service has been out of reach for 15 s, so ask whether to
+    /// start (or restart) it. Saying no is remembered until the service comes back.
+    /// </summary>
+    private void MaybeAskToStartService()
+    {
+        if (LeylineCableService.Host is not Leyline.Service.ServiceCableHost host)
+            return;
+        if (!host.IsOutOfReach)
+        {
+            _serviceAsked = false;
+            return;
+        }
+        if (_serviceAsked || _serviceAskOpen || _serviceActionRunning || RootGrid.XamlRoot == null || _appWindow?.IsVisible != true)
+            return;
+        var state = Leyline.Service.LeylineAudioService.QueryState();
+        if (state is Leyline.Service.ServiceRunState.NotInstalled or Leyline.Service.ServiceRunState.Starting)
+            return;
+        _serviceAsked = true;
+        _ = AskToStartServiceAsync(restart: state is Leyline.Service.ServiceRunState.Running or Leyline.Service.ServiceRunState.Stopping);
+    }
+
+    private async Task AskToStartServiceAsync(bool restart)
+    {
+        _serviceAskOpen = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = RootGrid.XamlRoot,
+                RequestedTheme = RootGrid.ActualTheme,
+                Title = restart ? "The Leyline Audio service isn't answering" : "The Leyline Audio service isn't running",
+                Content = new TextBlock
+                {
+                    Text = "Leyline's devices (System, Game, Browser and the rest) run through this service, so apps " +
+                           "playing into them can't be heard right now.\n\n" +
+                           (restart ? "Restart it? All sound pauses for a few seconds while Windows Audio resets. " : "Start it? ") + "Windows will ask for administrator permission.",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = restart ? "Restart the service" : "Start the service",
+                CloseButtonText = "Not now",
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                StartLeylineService(restart);
+        }
+        catch (Exception ex)
+        {
+            // Another dialog was open: ask again on the next check
+            _serviceAsked = false;
+            LeylineDriverService.Log($"service prompt not shown: {ex.Message}");
+        }
+        finally
+        {
+            _serviceAskOpen = false;
+        }
     }
 
     private static string Ago(DateTime at)

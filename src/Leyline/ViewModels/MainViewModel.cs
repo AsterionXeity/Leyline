@@ -964,8 +964,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             AllDevices.Add(d);
             if (d.Kind == AudioEndpointKind.CaptureInput)
             {
-                CaptureDevices.Add(d);
-                CaptureDevicesWithNone.Add(d);
+                // Leyline's own recording devices carry its mixes, so they are never an input (sound would come back)
+                if (!IsLeylineDevice(d))
+                {
+                    CaptureDevices.Add(d);
+                    CaptureDevicesWithNone.Add(d);
+                }
             }
             else
             {
@@ -987,6 +991,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var picked = ListenDevices.FirstOrDefault(d => d.Id == Config.MonitorOutputDeviceId);
         _selectedMonitorDevice = picked
             ?? ListenDevices.FirstOrDefault(d => d.IsDefault)
+            ?? ListenDevices.FirstOrDefault(d => !d.IsVirtual)
             ?? ListenDevices.FirstOrDefault()
             ?? noneRender;
         if (string.IsNullOrWhiteSpace(Config.MonitorOutputDeviceId) && !_selectedMonitorDevice.IsNone)
@@ -1082,7 +1087,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         // Channels from older configs (and app channels) get a cable from their name.
         if (string.IsNullOrWhiteSpace(channel.CableId))
-            channel.CableId = GuessCableForChannel(channel.Name) ?? string.Empty;
+        {
+            string? guess = GuessCableForChannel(channel.Name);
+            // Stream Apps came later: only one channel can read it, so a second streaming channel stays without
+            if (guess == "StreamApps" && Config.Channels.Any(c => c != channel && c.CableId == guess))
+                guess = null;
+            channel.CableId = guess ?? string.Empty;
+        }
 
         var cable = LeylineCableService.Find(channel.CableId);
         if (cable == null || cable.IsMixOutput)
@@ -1112,6 +1123,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (Has("Browser") || Has("Chrome") || Has("Firefox") || Has("Edge")) return "Browser";
         if (Has("Music") || Has("Spotify")) return "Music";
         if (Has("Voice") || Has("Discord")) return "VoiceChat";
+        if (Has("OBS") || name.Trim().Equals("Stream", StringComparison.OrdinalIgnoreCase)) return "StreamApps";
         return null;
     }
 

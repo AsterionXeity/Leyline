@@ -167,6 +167,16 @@ public sealed class ChannelStripProcessor : IDisposable
             return;
         }
 
+        // Leyline's own recording devices (Stream Mix, Microphone, Discord Record) carry its mixes: as an input they
+        // would send a mix back into the mixes, and people in a call could hear themselves
+        if (device.FriendlyName.Contains(LeylineDriverService.DeviceName, StringComparison.OrdinalIgnoreCase))
+        {
+            Model.DeviceId = string.Empty;
+            Model.DeviceName = "None (Unselected)";
+            Model.StatusText = "Leyline's own devices can't be an input";
+            return;
+        }
+
         Model.DeviceName = device.FriendlyName;
         var cap = new WasapiCapture(device, true, 20);
         cap.DataAvailable += OnCaptureDataAvailable;

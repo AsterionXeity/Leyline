@@ -182,7 +182,7 @@ public static class ConfigService
             case "obs":
             case "obs/stream":
             case "stream mix":
-                AddAppGroupRow(tempConfig, devList, "OBS/Stream", "📺", "#37474F", "",
+                AddAppGroupRow(tempConfig, devList, "OBS/Stream", "📺", "#37474F", "StreamApps",
                     personal: true, stream: true, discord: false, micRec: false,
                     [
                         new AssignedAppModel { AppName = "OBS Studio", ProcessName = "obs64", IconEmoji = "📺" }

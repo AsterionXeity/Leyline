@@ -23,6 +23,8 @@ public static class LeylineCableService
         new("StreamMix",  "Stream Mix", IsMixOutput: true),    // carries the Stream Mix (OBS records it)
         new("Microphone", "Microphone", IsMixOutput: true),    // carries the Mic Rec mix (Discord uses it as a mic)
         new("DiscordRecord", "Discord Record", IsMixOutput: true),   // carries the Discord Record mix (OBS records it)
+        // New cables go last: Windows ties each device to its place in this list
+        new("StreamApps", "Stream Apps", IsMixOutput: false),   // OBS, Streamer.bot and other streaming tools
     ];
 
     public const string StreamMixCableId = "StreamMix";

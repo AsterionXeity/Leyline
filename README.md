@@ -21,6 +21,7 @@ Virtual Audio Router, Dual-Bus Mixer & VST Host
 3. **Leyline Virtual Audio (no test signing)**
    - While Leyline runs, it plugs in a virtual USB sound card, **Leyline Virtual Audio**, with one device per cable, named like Elgato Wave Link's:
      - `System`, `Game`, `Browser`, `Music`, `Voice Chat` (Leyline Virtual Audio) — playback devices, one per channel
+     - `Stream Apps (Leyline Virtual Audio)` — playback device for the OBS/Stream channel (OBS, Streamer.bot, ...)
      - `Stream Mix (Leyline Virtual Audio)` — the Stream Mix, for OBS to record
      - `Microphone (Leyline Virtual Audio)` — the Mic Rec mix (your processed mic), for Discord and other voice apps
      - `Discord Record (Leyline Virtual Audio)` — the Discord Record mix, for OBS to record on its own track
