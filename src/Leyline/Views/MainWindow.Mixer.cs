@@ -1398,32 +1398,49 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 12, Width = 380, Padding = new Thickness(4) };
         var flyout = new Flyout { Content = new ScrollViewer { Content = panel, MaxHeight = 560 }, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+
+        // Now: built once and only updated, because taking the spinner out of the window restarts its animation
+        var head = new Grid { ColumnSpacing = 10 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        var spinner = new ProgressRing { Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Top };
+        var mark = new FontIcon { FontSize = 16, VerticalAlignment = VerticalAlignment.Top };
+        head.Children.Add(spinner);
+        head.Children.Add(mark);
+        var stage = Text("", 14, "TextPrimaryBrush", semiBold: true);
+        var since = Text("", 11.5, "TextMutedBrush");
+        var runBy = Text("", 11.5, "TextMutedBrush");
+        var now = new StackPanel { Spacing = 2 };
+        now.Children.Add(stage);
+        now.Children.Add(since);
+        now.Children.Add(runBy);
+        Grid.SetColumn(now, 1);
+        head.Children.Add(now);
+        panel.Children.Add(head);
+
+        // Everything below it is filled in again each second
+        var body = new StackPanel { Spacing = panel.Spacing };
+        panel.Children.Add(body);
+
         void Fill()
         {
-            panel.Children.Clear();
+            body.Children.Clear();
             var host = LeylineCableService.Host;
 
-            // Now
-            var head = new Grid { ColumnSpacing = 10 };
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.ColumnDefinitions.Add(new ColumnDefinition());
-            FrameworkElement mark = host.IsBusy
-                ? new ProgressRing { IsActive = true, Width = 18, Height = 18 }
-                : new FontIcon { Glyph = host.IsReady ? "\uE73E" : "\uE7BA", FontSize = 16, Foreground = new SolidColorBrush(host.IsReady ? MixerGreen : MixerAmber) };
-            mark.VerticalAlignment = VerticalAlignment.Top;
-            head.Children.Add(mark);
-            var now = new StackPanel { Spacing = 2 };
-            now.Children.Add(Text(host.Stage, 14, "TextPrimaryBrush", semiBold: true));
-            now.Children.Add(Text($"Since {host.StageSince:HH:mm:ss} ({Ago(host.StageSince)})", 11.5, "TextMutedBrush"));
-            now.Children.Add(Text(host is Leyline.Service.ServiceCableHost
+            bool busy = host.IsBusy;
+            spinner.IsActive = busy;
+            spinner.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            mark.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            mark.Glyph = host.IsReady ? "\uE73E" : "\uE7BA";
+            mark.Foreground = new SolidColorBrush(host.IsReady ? MixerGreen : MixerAmber);
+            stage.Text = host.Stage;
+            since.Text = $"Since {host.StageSince:HH:mm:ss} ({Ago(host.StageSince)})";
+            runBy.Text = host is Leyline.Service.ServiceCableHost
                 ? "Run by the Leyline Audio service: the devices stay while Leyline is closed"
-                : "Run by Leyline: the devices go away when it closes (the Leyline Audio service isn't installed)", 11.5, "TextMutedBrush"));
-            Grid.SetColumn(now, 1);
-            head.Children.Add(now);
-            panel.Children.Add(head);
+                : "Run by Leyline: the devices go away when it closes (the Leyline Audio service isn't installed)";
 
             // Devices
-            panel.Children.Add(SmallLabel("LEYLINE DEVICES"));
+            body.Children.Add(SmallLabel("LEYLINE DEVICES"));
             for (int i = 0; i < LeylineCableService.Cables.Count; i++)
             {
                 var cable = LeylineCableService.Cables[i];
@@ -1444,38 +1461,38 @@ public sealed partial class MainWindow
                     Task.Run(() => host.SetEnabled(index, !on));
                     Fill();
                 };
-                panel.Children.Add(StatusRow(cable.DisplayName, cable.IsMixOutput ? "Recording device: apps can record it" : "Playback device: apps play into it", state, color, toggle));
+                body.Children.Add(StatusRow(cable.DisplayName, cable.IsMixOutput ? "Recording device: apps can record it" : "Playback device: apps play into it", state, color, toggle));
             }
 
             // Apps
             var routes = _vm.AppRouteStatus();
             if (routes.Count > 0)
             {
-                panel.Children.Add(SmallLabel("APPS ON CHANNELS"));
+                body.Children.Add(SmallLabel("APPS ON CHANNELS"));
                 foreach (var (app, device, state) in routes)
-                    panel.Children.Add(StatusRow(app, MainViewModel.ShortDeviceName(device), state,
+                    body.Children.Add(StatusRow(app, MainViewModel.ShortDeviceName(device), state,
                         state == "On it" ? MixerGreen : state == "Moving" ? MixerAmber : MixerRed));
             }
 
             // Listening
-            panel.Children.Add(SmallLabel("LISTENING"));
+            body.Children.Add(SmallLabel("LISTENING"));
             var listen = _vm.SelectedMonitorDevice;
-            panel.Children.Add(StatusRow(listen is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "No device",
+            body.Children.Add(StatusRow(listen is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "No device",
                 $"{MainViewModel.EngineSampleRateKhz} kHz", listen is { IsNone: false } ? "Playing" : "Pick one", listen is { IsNone: false } ? MixerGreen : MixerAmber));
 
             // Latest events
             var recent = host.Recent.TakeLast(6).Reverse().ToList();
             if (recent.Count > 0)
             {
-                panel.Children.Add(SmallLabel("LATEST"));
+                body.Children.Add(SmallLabel("LATEST"));
                 foreach (var (at, text) in recent)
-                    panel.Children.Add(Text($"{at:HH:mm:ss}  {text}", 11.5, "TextSecondaryBrush"));
+                    body.Children.Add(Text($"{at:HH:mm:ss}  {text}", 11.5, "TextSecondaryBrush"));
             }
 
             // Actions
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             if (_serviceActionMessage != null)
-                panel.Children.Add(Text(_serviceActionMessage, 11.5, "TextSecondaryBrush"));
+                body.Children.Add(Text(_serviceActionMessage, 11.5, "TextSecondaryBrush"));
             if (host is Leyline.Service.ServiceCableHost { IsOutOfReach: true }
                 && Leyline.Service.LeylineAudioService.QueryState() is var serviceState
                 && serviceState != Leyline.Service.ServiceRunState.NotInstalled)
@@ -1531,7 +1548,7 @@ public sealed partial class MainWindow
                 };
                 actions.Children.Add(serviceLog);
             }
-            panel.Children.Add(actions);
+            body.Children.Add(actions);
         }
         timer.Tick += (_, _) => Fill();
         flyout.Opened += (_, _) => timer.Start();
