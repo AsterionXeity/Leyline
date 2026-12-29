@@ -46,6 +46,8 @@ nav { display: flex; flex-wrap: wrap; gap: 4px 22px; }
 nav a { padding-block: 6px; color: var(--text-2); font-size: 0.9375rem; text-decoration: none; }
 nav a:hover { color: var(--text); text-decoration: underline; }
 
+.tag { padding: 2px 8px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); font-size: 0.75rem; font-weight: 600; line-height: 1.4; }
+
 /* Hero */
 .hero { padding-block: clamp(40px, 7vw, 88px) clamp(40px, 5vw, 64px); }
 .lead { max-width: 54ch; margin-top: 22px; font-size: clamp(1.125rem, 1.05rem + 0.4vw, 1.3125rem); line-height: 1.5; }
@@ -53,6 +55,12 @@ nav a:hover { color: var(--text); text-decoration: underline; }
 .button { padding: 13px 24px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 650; text-decoration: none; transition: background-color .15s; }
 .button:hover { background: #cbc1ff; color: var(--on-accent); }
 .hero .fine { margin-top: 18px; }
+
+/* Beta notice */
+main > .beta { padding-block: 0 clamp(40px, 5vw, 64px); }
+.beta > div { padding: 20px 24px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--card); }
+.beta h2 { font-size: 1.25rem; letter-spacing: -0.01em; }
+.beta p { max-width: 72ch; margin-top: 6px; }
 
 /* Interactive mixer */
 .demo-head { display: grid; gap: 8px; margin-bottom: 20px; }
@@ -95,11 +103,14 @@ input[type="range"]::-moz-range-thumb { width: 11px; height: 20px; border: 0; bo
 .place p { min-height: 3em; margin-top: 10px; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
 
 /* Sections */
-main > section + section { padding-block: clamp(56px, 8vw, 100px) 0; }
+main > section + section:not(.beta) { padding-block: clamp(56px, 8vw, 100px) 0; }
 main > .demo { padding-block: 0 !important; }
 .shot a { display: block; margin-top: 28px; }
 .shot .fine { margin-top: 10px; }
 .shot img { width: 100%; border: 1px solid var(--line); border-radius: 12px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 8px 28px; }
+.shots figure { margin: 0; }
+.shots figcaption { margin-top: 12px; }
 
 dl { margin: 0; }
 dd { margin: 0; }
@@ -109,6 +120,7 @@ dt { font-weight: 600; }
 .aside { max-width: 68ch; margin-top: 36px; padding: 18px 22px; border-radius: var(--radius); background: var(--card); }
 
 .fx { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 28px clamp(32px, 6vw, 72px); margin-top: 32px; }
+.fx.three { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); column-gap: clamp(28px, 4vw, 48px); }
 .fx dt { margin-bottom: 4px; }
 
 .steps { display: grid; gap: 20px; max-width: 68ch; margin: 28px 0 0; padding-left: 1.5rem; }
