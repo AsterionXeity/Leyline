@@ -3,7 +3,6 @@ using System.IO;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -14,10 +13,9 @@ using Leyline.Audio;
 using Leyline.Audio.Fx;
 using Leyline.Models;
 using Leyline.Services;
+using Leyline.ViewModels;
 using Leyline.Vst;
-using Windows.Graphics;
 using Windows.UI;
-using WinRT.Interop;
 
 namespace Leyline.Views;
 
@@ -30,94 +28,145 @@ public sealed record FxRackTarget(
 
 /// <summary>
 /// The effects rack: the chain of effect nodes on the left, the selected node's controls in the middle (grouped by
-/// level), and the output meter with pan and polarity on the right. "+ ADD NODE" opens the gallery.
+/// level), and the output meter with pan and polarity on the right. "+ ADD NODE" opens the gallery. A page of the main
+/// window; its other half, the plugin lists, is in FxRackView.Plugins.cs.
 /// </summary>
-public sealed partial class FxChainWindow : Window
+public sealed partial class FxRackView : UserControl
 {
-    private static readonly Color GreenC = Color.FromArgb(255, 0x3D, 0xDC, 0x97);
-    private static readonly Color AmberC = Color.FromArgb(255, 0xF5, 0xB5, 0x44);
-    private static readonly Color LavenderC = Color.FromArgb(255, 0xB6, 0xA8, 0xFF);
-    private static readonly SolidColorBrush TextBright = new(Color.FromArgb(255, 0xF2, 0xF2, 0xF2));
-    private static readonly SolidColorBrush TextDim = new(Color.FromArgb(255, 0x8E, 0x8E, 0x96));
-    private static readonly SolidColorBrush TextLabel = new(Color.FromArgb(255, 0x9A, 0x9A, 0xA2));
-    private static readonly SolidColorBrush Line = new(Color.FromArgb(255, 0x1E, 0x1E, 0x22));
-    private static readonly SolidColorBrush CardBg = new(Color.FromArgb(255, 0x1A, 0x1A, 0x1D));
-    private static readonly SolidColorBrush CardBgHover = new(Color.FromArgb(255, 0x21, 0x21, 0x25));
-    private static readonly SolidColorBrush CardBorder = new(Color.FromArgb(255, 0x26, 0x26, 0x2B));
-    private static readonly SolidColorBrush LavenderBorder = new(Color.FromArgb(0x40, 0x91, 0x91, 0xED));
+    // Leyline's own theme decides these, so they are looked up each time something is built (see ApplyTheme)
+    private static Color GreenC => ThemeColor("RackGreenBrush");
+    private static Color AmberC => ThemeColor("RackAmberBrush");
+    private static Color LavenderC => ThemeColor("RackLavenderBrush");
+    private static Brush TextBright => ThemeService.Brush("RackTextBrush")!;
+    private static Brush TextDim => ThemeService.Brush("RackDimBrush")!;
+    private static Brush TextLabel => ThemeService.Brush("RackLabelBrush")!;
+    private static Brush Line => ThemeService.Brush("RackLineBrush")!;
+    private static Brush CardBg => ThemeService.Brush("RackCardBrush")!;
+    private static Brush CardBgHover => ThemeService.Brush("RackCardHoverBrush")!;
+    private static Brush CardBorder => ThemeService.Brush("RackCardBorderBrush")!;
+    private static Brush LavenderBorder => ThemeService.Brush("RackPillBorderBrush")!;
+    private static Color ThemeColor(string key) => ((SolidColorBrush)ThemeService.Brush(key)!).Color;
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas");
 
-    private readonly IReadOnlyList<FxRackTarget> _targets;
-    private readonly IReadOnlyList<VstPluginInfo> _plugins;
-    private readonly Action _save;
-    private readonly IntPtr _hwnd;
     private readonly DispatcherQueueTimer _meterTimer;
     private readonly DispatcherQueueTimer _saveTimer;
     private readonly HashSet<FxLevel> _collapsed = new();
 
-    private FxRackTarget _target;
+    private MainViewModel _vm = null!;
+    private IntPtr _hwnd;
+    private Func<bool> _isSeen = () => true;
+    private IReadOnlyList<FxRackTarget> _targets = [];
+    private FxRackTarget _target = null!;   // set by the first Show; nothing here can be used before that
     private FxNodeModel? _selected;
+    private bool _running;
     private bool _syncing;
     private bool _pickingPlugin;
 
+    /// <summary>The X in the header.</summary>
+    public event Action? CloseRequested;
+
+    /// <summary>"+ ADD FOLDER" in the plugin lists.</summary>
+    public event Action? AddFolderRequested;
+
     public static double BypassOpacity(bool bypassed) => bypassed ? 0.45 : 1.0;
 
-    public FxChainWindow(IReadOnlyList<FxRackTarget> targets, int selectedIndex,
-        IReadOnlyList<VstPluginInfo> availablePlugins, Action save)
+    public FxRackView()
     {
         InitializeComponent();
-        BackdropHelper.Apply(this);
-        _targets = targets;
-        _plugins = availablePlugins;
-        _save = save;
-        _target = targets[Math.Clamp(selectedIndex, 0, targets.Count - 1)];
-
-        _hwnd = WindowNative.GetWindowHandle(this);
-        try
-        {
-            var appWin = AppWindow.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(_hwnd));
-            appWin?.Resize(new SizeInt32(1080, 840));
-        }
-        catch
-        {
-        }
-
-        var dq = DispatcherQueue.GetForCurrentThread();
-        _meterTimer = dq.CreateTimer();
+        _meterTimer = DispatcherQueue.CreateTimer();
         _meterTimer.Interval = TimeSpan.FromMilliseconds(33);
-        _meterTimer.Tick += (_, _) => UpdateMeter();
-        _saveTimer = dq.CreateTimer();
+        _meterTimer.Tick += (_, _) => { if (_isSeen()) UpdateMeter(); };
+        _saveTimer = DispatcherQueue.CreateTimer();
         _saveTimer.Interval = TimeSpan.FromMilliseconds(800);
         _saveTimer.IsRepeating = false;
-        _saveTimer.Tick += (_, _) => _save();
+        _saveTimer.Tick += (_, _) => _vm.SaveConfig();
+    }
+
+    /// <summary>Once, before the first Show. <paramref name="isSeen"/>: whether the window is on screen at all.</summary>
+    public void Attach(MainViewModel vm, IntPtr hwnd, Func<bool> isSeen)
+    {
+        _vm = vm;
+        _hwnd = hwnd;
+        _isSeen = isSeen;
+        WatchPlugins();
+    }
+
+    /// <summary>
+    /// Shows the rack on a chain, or without one on the chain it showed last (at first, one that has effects). Also
+    /// called with new targets while it is open: importing a backup replaces every channel and chain.
+    /// </summary>
+    public void Show(IReadOnlyList<FxRackTarget> targets, FxChainModel? chain)
+    {
+        var before = _target;
+        _targets = targets;
+        var next = targets.FirstOrDefault(t => ReferenceEquals(t.Chain, chain))
+                   ?? targets.FirstOrDefault(t => before != null && ReferenceEquals(t.Chain, before.Chain))
+                   ?? targets.FirstOrDefault(t => before != null && Key(t) == Key(before))
+                   ?? targets.FirstOrDefault(t => t.Chain.Nodes.Count > 0)
+                   ?? targets[0];
 
         _syncing = true;
         ChannelPicker.ItemsSource = targets.Select(t => t.Name.ToUpperInvariant()).ToList();
-        ChannelPicker.SelectedIndex = targets.ToList().IndexOf(_target);
+        ChannelPicker.SelectedIndex = targets.ToList().IndexOf(next);
         _syncing = false;
 
-        LoadTarget(_target);
-        _meterTimer.Start();
-
-        Closed += (_, _) =>
+        if (_running && ReferenceEquals(before?.Chain, next.Chain))
         {
-            _meterTimer.Stop();
-            _saveTimer.Stop();
-            Unhook(_target.Chain);
-            _target.Channel?.NotifyFxChanged();
-            _save();
-        };
+            _target = next;
+            UpdateTitle();
+        }
+        else
+        {
+            _running = true;
+            LoadTarget(next);
+            _meterTimer.Start();
+            if (_pluginsShown && chain == null)
+                BuildPlugins();
+        }
+        if (chain != null)
+            ShowPlugins(false);
+
+        static string Key(FxRackTarget t) => t.Channel?.Id ?? t.Name;
+    }
+
+    /// <summary>Another page is on: stop the meter and save what was changed.</summary>
+    public void Hide()
+    {
+        if (!_running)
+            return;
+        _running = false;
+        _meterTimer.Stop();
+        _saveTimer.Stop();
+        CloseGallery();
+        Unhook(_target.Chain);
+        _target.Channel?.NotifyFxChanged();
+        _vm.SaveConfig();
+    }
+
+    /// <summary>Leyline switched between light and dark: what is built in code has the old colours.</summary>
+    public void ApplyTheme()
+    {
+        OutputMeter.ApplyTheme();
+        if (!_running)
+            return;   // Show builds everything again
+        UpdateToggleButtons();
+        ShowControls(_selected);
+        if (GalleryOverlay.Visibility == Visibility.Visible)
+            BuildGallery();
+        if (_pluginsShown)
+            BuildPlugins();
     }
 
     // ---------------------------------------------------------------- chain
 
     private void LoadTarget(FxRackTarget target)
     {
-        Unhook(_target.Chain);
+        if (_target != null)
+            Unhook(_target.Chain);
         _target = target;
         var chain = target.Chain;
-        Title = $"Effects: {target.Name}";
-        ChannelTitleText.Text = target.Name.ToUpperInvariant();
+        CloseGallery();
+        UpdateTitle();
         NodeList.ItemsSource = chain.Nodes;
         Hook(chain);
 
@@ -127,9 +176,14 @@ public sealed partial class FxChainWindow : Window
         UpdateOutputPanText();
         UpdateToggleButtons();
 
-        NodeList.SelectedItem = chain.Nodes.FirstOrDefault();
-        if (chain.Nodes.Count == 0) ShowControls(null);
+        // Built here and not only when the selection changes: on the same chain as last time it doesn't, and the theme or
+        // the running plugin may have
+        var first = chain.Nodes.FirstOrDefault();
+        NodeList.SelectedItem = first;
+        ShowControls(first);
     }
+
+    private void UpdateTitle() => ChannelTitleText.Text = _pluginsShown ? "PLUGINS" : _target.Name.ToUpperInvariant();
 
     private void Hook(FxChainModel chain)
     {
@@ -150,6 +204,18 @@ public sealed partial class FxChainWindow : Window
         if (e.NewItems != null)
             foreach (FxNodeModel n in e.NewItems) { n.PropertyChanged -= Node_PropertyChanged; n.PropertyChanged += Node_PropertyChanged; }
         Changed();
+
+        // A preset replaces every node, and a drag takes one out and puts it back: both leave nothing selected
+        if (sender is System.Collections.ObjectModel.ObservableCollection<FxNodeModel> nodes)
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_running || !ReferenceEquals(nodes, _target.Chain.Nodes) || NodeList.SelectedItem != null)
+                    return;
+                var node = _selected != null && nodes.Contains(_selected) ? _selected : nodes.FirstOrDefault();
+                NodeList.SelectedItem = node;
+                if (node == null && _selected != null)
+                    ShowControls(null);
+            });
     }
 
     private void Node_PropertyChanged(object? sender, PropertyChangedEventArgs e) => Changed();
@@ -250,7 +316,7 @@ public sealed partial class FxChainWindow : Window
         MeterValueText.Text = peak > 3e-5f ? $"{20f * MathF.Log10(peak):0.0} dB" : "-∞ dB";
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void Close_Click(object sender, RoutedEventArgs e) => CloseRequested?.Invoke();
 
     private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -360,20 +426,26 @@ public sealed partial class FxChainWindow : Window
     {
         var cell = new StackPanel { Spacing = 4 };
 
-        var top = new Grid();
-        var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        label.Children.Add(new TextBlock { Text = def.Name.ToUpperInvariant(), FontFamily = Mono, FontSize = 12.5, CharacterSpacing = 60, Foreground = TextLabel, VerticalAlignment = VerticalAlignment.Center });
+        var top = new Grid { ColumnSpacing = 8 };
+        top.ColumnDefinitions.Add(new ColumnDefinition());
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = new Grid { ColumnSpacing = 6, HorizontalAlignment = HorizontalAlignment.Left };
+        label.ColumnDefinitions.Add(new ColumnDefinition());
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        label.Children.Add(new TextBlock { Text = def.Name.ToUpperInvariant(), FontFamily = Mono, FontSize = 12.5, CharacterSpacing = 60, Foreground = TextLabel, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
         var info = new Border
         {
             Width = 16, Height = 16, CornerRadius = new CornerRadius(8),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(255, 0x4A, 0x4A, 0x52)), BorderThickness = new Thickness(1),
+            BorderBrush = ThemeService.Brush("RackOutlineBrush"), BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock { Text = "i", FontSize = 10.5, FontStyle = Windows.UI.Text.FontStyle.Italic, Foreground = TextLabel, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -1, 0, 0) },
         };
         ToolTipService.SetToolTip(info, def.Tip);
+        Grid.SetColumn(info, 1);
         label.Children.Add(info);
         top.Children.Add(label);
         var value = new TextBlock { Text = def.Format(node.Values[index]), FontFamily = Mono, FontSize = 13.5, FontWeight = FontWeights.Bold, Foreground = TextBright, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(value, 1);
         top.Children.Add(value);
         cell.Children.Add(top);
 
@@ -391,7 +463,7 @@ public sealed partial class FxChainWindow : Window
         }
         else if (def.Unit == FxUnit.Choice && def.Choices != null)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 2, 0, 0) };
+            var row = new WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6, Margin = new Thickness(0, 2, 0, 0) };
             var buttons = new List<Button>();
             void Paint()
             {
@@ -462,7 +534,8 @@ public sealed partial class FxChainWindow : Window
         var open = new Button { Content = "PLUGIN WINDOW", Style = (Style)RootGrid.Resources["RackPillButton"], IsEnabled = vstNode?.Host != null, VerticalAlignment = VerticalAlignment.Top };
         open.Click += (_, _) =>
         {
-            if (vstNode?.Host is { IsLoaded: true } host && node.Vst != null)
+            // Looked up again: the channel may have been restarted since
+            if ((_target.Processor()?.FindNode(node) as VstNode)?.Host is { IsLoaded: true } host && node.Vst != null)
             {
                 var editor = new VstEditorWindow(host, node.Vst);
                 editor.Closed += (_, _) => Changed();
@@ -529,25 +602,9 @@ public sealed partial class FxChainWindow : Window
             var effects = FxCatalog.All.Where(fx => fx.Category == category && fx.Matches(q)).ToList();
             if (effects.Count == 0) continue;
             any = true;
-            GalleryHost.Children.Add(new TextBlock
-            {
-                Text = category.ToUpperInvariant(), FontFamily = Mono, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                CharacterSpacing = 140, Foreground = TextDim, Margin = new Thickness(2, 10, 0, 2),
-            });
-            var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < effects.Count; i++)
-            {
-                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var fx = effects[i];
-                var card = Card(fx.Name, fx.Description, fx.Available ? null : "LATER",
-                    fx.Available ? () => OnEffectPicked(fx) : null);
-                Grid.SetRow(card, i / 2);
-                Grid.SetColumn(card, i % 2);
-                grid.Children.Add(card);
-            }
-            GalleryHost.Children.Add(grid);
+            GalleryHost.Children.Add(CategoryText(category));
+            GalleryHost.Children.Add(CardGrid(effects.Select(fx => Card(fx.Name, fx.Description, fx.Available ? null : "LATER",
+                fx.Available ? () => OnEffectPicked(fx) : null))));
         }
         if (!any)
             GalleryHost.Children.Add(Text($"Nothing matches \"{q}\".", 12, TextDim, margin: new Thickness(2, 10, 0, 0)));
@@ -556,19 +613,59 @@ public sealed partial class FxChainWindow : Window
     private void BuildPluginPicker(string q)
     {
         GalleryHost.Children.Add(Text("Plugins Leyline found on this PC. They run inside Leyline, so a plugin that crashes can take the app down with it.", 11.5, TextDim, wrap: true, margin: new Thickness(2, 0, 0, 6)));
-        foreach (var p in _plugins.Where(p => string.IsNullOrWhiteSpace(q)
+        foreach (var p in _vm.DiscoveredVstPlugins.Where(p => string.IsNullOrWhiteSpace(q)
                      || p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                      || p.FilePath.Contains(q, StringComparison.OrdinalIgnoreCase)))
         {
             var plugin = p;
             GalleryHost.Children.Add(Card(p.Name, p.FilePath, p.Format, () => AddVst(plugin.Name, plugin.FilePath, plugin.Format)));
         }
-        if (_plugins.Count == 0)
-            GalleryHost.Children.Add(Text("No plugins found yet. Add plugin folders in Settings, or browse for one.", 12, TextDim, wrap: true, margin: new Thickness(2, 4, 0, 4)));
+        if (_vm.DiscoveredVstPlugins.Count == 0)
+            GalleryHost.Children.Add(Text("No plugins found yet. Add a plugin folder under PLUGINS, or browse for one.", 12, TextDim, wrap: true, margin: new Thickness(2, 4, 0, 4)));
         GalleryHost.Children.Add(Card("Browse for a plugin file…", "Pick a .vst3 or VST2 .dll yourself.", null, BrowseVst));
     }
 
-    private Border Card(string title, string description, string? tag, Action? onPick)
+    private static TextBlock CategoryText(string category) => new()
+    {
+        Text = category.ToUpperInvariant(), FontFamily = Mono, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+        CharacterSpacing = 140, Foreground = TextDim, Margin = new Thickness(2, 10, 0, 2),
+    };
+
+    /// <summary>Cards two to a row.</summary>
+    private static Grid CardGrid(IEnumerable<Border> cards)
+    {
+        var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        int i = 0;
+        foreach (var card in cards)
+        {
+            if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(card, i / 2);
+            Grid.SetColumn(card, i % 2);
+            grid.Children.Add(card);
+            i++;
+        }
+        return grid;
+    }
+
+    /// <summary>A card you can pick, or without <paramref name="onPick"/> one that isn't there to be used yet.</summary>
+    private static Border Card(string title, string description, string? tag, Action? onPick)
+    {
+        var card = PlainCard(title, description, tag);
+        if (onPick == null)
+        {
+            card.Opacity = 0.45;
+            ToolTipService.SetToolTip(card, "Not built yet");
+            return card;
+        }
+        card.PointerEntered += (_, _) => card.Background = CardBgHover;
+        card.PointerExited += (_, _) => card.Background = CardBg;
+        card.Tapped += (_, e) => { e.Handled = true; onPick(); };
+        return card;
+    }
+
+    private static Border PlainCard(string title, string description, string? tag)
     {
         var stack = new StackPanel { Spacing = 4 };
         var head = new Grid();
@@ -586,21 +683,11 @@ public sealed partial class FxChainWindow : Window
         stack.Children.Add(head);
         stack.Children.Add(new TextBlock { Text = description, FontSize = 12.5, Foreground = TextDim, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis });
 
-        var card = new Border
+        return new Border
         {
             Background = CardBg, BorderBrush = CardBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(11, 9, 11, 10), Child = stack, MinHeight = 62,
         };
-        if (onPick == null)
-        {
-            card.Opacity = 0.45;
-            ToolTipService.SetToolTip(card, "Not built yet");
-            return card;
-        }
-        card.PointerEntered += (_, _) => card.Background = CardBgHover;
-        card.PointerExited += (_, _) => card.Background = CardBg;
-        card.Tapped += (_, e) => { e.Handled = true; onPick(); };
-        return card;
     }
 
     private void OnEffectPicked(FxEffectInfo fx)

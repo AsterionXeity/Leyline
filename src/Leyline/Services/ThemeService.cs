@@ -16,6 +16,19 @@ public static class ThemeService
         ThemeChanged?.Invoke(isLightMode);
     }
 
+    /// <summary>
+    /// A colour of Leyline's own theme. Looking it up on the app alone gives the one for Windows' theme, which is the
+    /// wrong one when Leyline is set to light on a dark Windows (or the other way round).
+    /// </summary>
+    public static Brush? Brush(string key)
+    {
+        var resources = Application.Current.Resources;
+        if (resources.ThemeDictionaries.TryGetValue(CurrentIsLightMode ? "Light" : "Dark", out var theme)
+            && theme is ResourceDictionary colors && colors.TryGetValue(key, out var own))
+            return own as Brush;
+        return resources.TryGetValue(key, out var value) ? value as Brush : null;
+    }
+
     public static Color ParseHexColor(string hex)
     {
         if (string.IsNullOrWhiteSpace(hex))

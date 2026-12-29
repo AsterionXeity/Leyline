@@ -249,6 +249,9 @@ public sealed class OutputMixBusModel : ObservableObject
         set => SetProperty(ref _outputDeviceId, value);
     }
 
+    /// <summary>What a device mix's device is (headphones, speakers), known also while it's unplugged.</summary>
+    public ListenKind? ListenKind { get; set; }
+
     /// <summary>Devices this mix also plays to (besides the listening device and the mix's own output).</summary>
     public ObservableCollection<string> ExtraOutputDeviceIds { get; set; } = new();
 
@@ -348,7 +351,7 @@ public sealed class ChannelStripModel : ObservableObject
     private ChannelSourceType _sourceType = ChannelSourceType.AppGroupChannel;
     private string _deviceId = string.Empty;
     private string _cableId = string.Empty;
-    private string _deviceName = "None (Unselected)";
+    private string _deviceName = "None";
     private uint _targetProcessId;
     private string _targetProcessName = string.Empty;
     private float _inputGainDb;

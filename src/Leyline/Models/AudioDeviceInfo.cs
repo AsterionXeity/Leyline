@@ -8,6 +8,14 @@ public enum AudioEndpointKind
     VirtualEndpoint
 }
 
+public enum ListenKind
+{
+    /// <summary>A monitor, a digital or line output, or unknown.</summary>
+    Other,
+    Headphones,
+    Speakers
+}
+
 public sealed class AudioDeviceInfo
 {
     public string Id { get; set; } = string.Empty;
@@ -15,6 +23,12 @@ public sealed class AudioDeviceInfo
     public AudioEndpointKind Kind { get; set; }
     public bool IsDefault { get; set; }
     public bool IsVirtual { get; set; }
+
+    /// <summary>What you hear it with, for a playback device.</summary>
+    public ListenKind ListenKind { get; set; }
+
+    /// <summary>Speakers (Leyline's own and other virtual devices say so too).</summary>
+    public bool IsSpeakers => ListenKind == ListenKind.Speakers;
 
     public bool IsNone => string.IsNullOrEmpty(Id);
 
@@ -24,7 +38,7 @@ public sealed class AudioDeviceInfo
         : IsVirtual ? "VIRTUAL"
         : (Kind == AudioEndpointKind.CaptureInput ? "INPUT" : "OUTPUT");
 
-    public static AudioDeviceInfo CreateNone(string label = "None (Unselected)") => new()
+    public static AudioDeviceInfo CreateNone(string label = "None") => new()
     {
         Id = string.Empty,
         Name = label,

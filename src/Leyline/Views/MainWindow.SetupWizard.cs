@@ -503,7 +503,7 @@ public sealed partial class MainWindow
         var tile = new Border
         {
             Width = 112,
-            Background = new SolidColorBrush(Color.FromArgb(255, 0x1C, 0x1C, 0x1F)),
+            Background = ThemeService.CurrentIsLightMode ? Brush("BgCardBrush") : new SolidColorBrush(Color.FromArgb(255, 0x1C, 0x1C, 0x1F)),
             BorderBrush = Brush("BorderSubtleBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
@@ -666,6 +666,5 @@ public sealed partial class MainWindow
 
     private Style Style(string key) => (Style)RootGrid.Resources[key];
 
-    private static Brush? Brush(string key) =>
-        Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
+    private static Brush? Brush(string key) => ThemeService.Brush(key);
 }

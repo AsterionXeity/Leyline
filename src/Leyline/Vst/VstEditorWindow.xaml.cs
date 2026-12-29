@@ -52,6 +52,7 @@ public sealed partial class VstEditorWindow : Window
         {
             WindowId wndId = Win32Interop.GetWindowIdFromWindow(_windowHwnd);
             AppWindow appWin = AppWindow.GetFromWindowId(wndId);
+            appWin?.SetIcon(IconGenerator.IconPath);
             appWin?.Resize(new SizeInt32(width, height));
         }
         catch

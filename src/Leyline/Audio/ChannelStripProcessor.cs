@@ -33,8 +33,12 @@ public sealed class ChannelStripProcessor : IDisposable
     public ISampleProvider DiscordOutput { get; }
     public ISampleProvider MicRecOutput { get; }
 
-    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice)
+    // The engine's mixes that play on a device mix's device as well (by its mix ID)
+    private readonly Func<string, int[]?> _engineMixesOnDeviceOf;
+
+    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice, Func<string, int[]?> engineMixesOnDeviceOf)
     {
+        _engineMixesOnDeviceOf = engineMixesOnDeviceOf;
         Model = model;
         _isMixOutputDevice = isMixOutputDevice;
         DspProcessor = new FxChainProcessor();
@@ -78,12 +82,27 @@ public sealed class ChannelStripProcessor : IDisposable
                 return existing.Output;
             var buffer = CreateBusBuffer();
             var output = new BusBranchSampleProvider(buffer, () =>
-                Model.IsInputMuted || !Model.ExtraMixSends.TryGetValue(mixId, out var send) || !send.IsEnabled || send.IsMuted
+                Model.IsInputMuted || !Model.ExtraMixSends.TryGetValue(mixId, out var send) || !send.IsEnabled || send.IsMuted ||
+                PlaysThereAlready(mixId)
                     ? 0f
                     : Model.InputVolume * send.Volume);
             _deviceSends = new Dictionary<string, (BufferedWaveProvider, ISampleProvider)>(_deviceSends) { [mixId] = (buffer, output) };
             return output;
         }
+    }
+
+    // Through the mix you listen to, on the same device: a second time would only double it
+    private bool PlaysThereAlready(string mixId)
+    {
+        if (_engineMixesOnDeviceOf(mixId) is not { } mixes)
+            return false;
+        foreach (int index in mixes)
+        {
+            var send = index switch { 0 => Model.PersonalMix, 1 => Model.StreamMix, 2 => Model.DiscordMix, _ => Model.MicRecMix };
+            if (send.IsEnabled && !send.IsMuted)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>The device mixes this channel sends to (for removing them from their mixers).</summary>
@@ -149,7 +168,7 @@ public sealed class ChannelStripProcessor : IDisposable
     {
         if (string.IsNullOrWhiteSpace(Model.DeviceId))
         {
-            Model.DeviceName = "None (Unselected)";
+            Model.DeviceName = "None";
             Model.StatusText = "Unselected";
             return;
         }
@@ -162,7 +181,7 @@ public sealed class ChannelStripProcessor : IDisposable
         if (device == null || device.State != DeviceState.Active || device.DataFlow != DataFlow.Capture)
         {
             Model.DeviceId = string.Empty;
-            Model.DeviceName = "None (Unselected)";
+            Model.DeviceName = "None";
             Model.StatusText = "No Input Selected";
             return;
         }
@@ -172,7 +191,7 @@ public sealed class ChannelStripProcessor : IDisposable
         if (device.FriendlyName.Contains(LeylineDriverService.DeviceName, StringComparison.OrdinalIgnoreCase))
         {
             Model.DeviceId = string.Empty;
-            Model.DeviceName = "None (Unselected)";
+            Model.DeviceName = "None";
             Model.StatusText = "Leyline's own devices can't be an input";
             return;
         }
@@ -238,7 +257,7 @@ public sealed class ChannelStripProcessor : IDisposable
         if (device.FriendlyName.Contains("Elgato", StringComparison.OrdinalIgnoreCase))
         {
             Model.DeviceId = string.Empty;
-            Model.DeviceName = "None (Unselected)";
+            Model.DeviceName = "None";
             return;
         }
 

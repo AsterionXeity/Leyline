@@ -73,7 +73,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<OutputMixBusModel> MixBuses { get; } = new();
     public ObservableCollection<ChannelStripModel> Channels { get; } = new();
 
-    // Strictly separated device lists (with "None / Unselected" at index 0)
+    // Strictly separated device lists (with "None" at index 0)
     public ObservableCollection<AudioDeviceInfo> AllDevices { get; } = new();
     public ObservableCollection<AudioDeviceInfo> CaptureDevices { get; } = new();
     public ObservableCollection<AudioDeviceInfo> CaptureDevicesWithNone { get; } = new();
@@ -360,7 +360,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 string id = value?.Id ?? string.Empty;
                 Config.MonitorOutputDeviceId = id;
+                if (value is { IsNone: false })
+                    Config.MonitorListenKind = value.ListenKind;
                 Engine.SetMonitorOutputDevice(id);
+                RefreshMainListenChoices();
+                OnPropertyChanged();   // again, now that the list has it
+                RefreshListeningRate();
                 UpdateMixOutputCounts();
                 SaveConfig();
             }
@@ -857,7 +862,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 AccentHex = "#7C4DFF",
                 SourceType = ChannelSourceType.AppGroupChannel,
                 DeviceId = string.Empty,
-                DeviceName = "None (Unselected)",
+                DeviceName = "None",
                 InputVolume = 0.90f
             };
             AddChannel(strip);
@@ -910,6 +915,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (IsAnyPopupOpen?.Invoke() == true)
                 return;
             RefreshActiveAppSessionsBackground();
+            RefreshListeningRate();
         };
         _sessionPollTimer.Start();
     }
@@ -951,7 +957,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         VirtualDevices.Clear();
         VirtualDevicesWithNone.Clear();
 
-        var noneCapture = AudioDeviceInfo.CreateNone("None (Unselected)");
+        var noneCapture = AudioDeviceInfo.CreateNone("None");
         var noneRender = AudioDeviceInfo.CreateNone("None (Monitoring Off)");
         var noneVirtual = AudioDeviceInfo.CreateNone("None (Direct App Capture Only)");
 
@@ -989,14 +995,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // You always hear the mix somewhere: the device you picked, else Windows' default playback device (when that
         // is one of Leyline's own, the first real one). A picked device that is unplugged stays saved for when it's back.
         var picked = ListenDevices.FirstOrDefault(d => d.Id == Config.MonitorOutputDeviceId);
+        if (picked != null)
+            Config.MonitorListenKind = picked.ListenKind;
         _selectedMonitorDevice = picked
+            ?? ListenDevices.FirstOrDefault(d => d.ListenKind == Config.MonitorListenKind && d.ListenKind != ListenKind.Other && !d.IsVirtual)
             ?? ListenDevices.FirstOrDefault(d => d.IsDefault)
+            ?? ListenDevices.FirstOrDefault(d => d.ListenKind != ListenKind.Other && !d.IsVirtual)
             ?? ListenDevices.FirstOrDefault(d => !d.IsVirtual)
             ?? ListenDevices.FirstOrDefault()
             ?? noneRender;
         if (string.IsNullOrWhiteSpace(Config.MonitorOutputDeviceId) && !_selectedMonitorDevice.IsNone)
+        {
             Config.MonitorOutputDeviceId = _selectedMonitorDevice.Id;
+            Config.MonitorListenKind = _selectedMonitorDevice.ListenKind;
+        }
+        RememberListenKinds();
+        RefreshMainListenChoices();
         OnPropertyChanged(nameof(SelectedMonitorDevice));
+        RefreshListeningRate();
 
         _selectedStreamDevice = string.IsNullOrWhiteSpace(Config.StreamOutputDeviceId)
             ? noneRender
@@ -1174,7 +1190,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (string.IsNullOrWhiteSpace(newDeviceId))
         {
             channel.DeviceId = string.Empty;
-            channel.DeviceName = "None (Unselected)";
+            channel.DeviceName = "None";
             if (channel.IsHardwareInput && channel.Name.StartsWith("Microphone", StringComparison.OrdinalIgnoreCase))
                 channel.Name = "Microphone";
             Engine.AddOrRestartChannel(channel);

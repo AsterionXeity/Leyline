@@ -220,14 +220,14 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>What Leyline knows about an app, learning (and saving) its name, program and category when it runs.</summary>
-    private KnownAppInfo KnownApp(string processName, uint processId)
+    private KnownAppInfo KnownApp(string processName, uint processId, KnownAppInfo? seen = null)
     {
         string key = processName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim().ToLowerInvariant();
         Config.KnownApps.TryGetValue(key, out var known);
 
         if (processId != 0)
         {
-            var described = AppCatalog.Describe(processId, processName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim());
+            var described = seen ?? AppCatalog.Describe(processId, processName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim());
             // Keep a category the person chose before (the channel it is on) over the guess
             if (known != null && known.Category != AppCategory.Other && described.Category == AppCategory.Other)
                 described.Category = known.Category;
@@ -424,7 +424,7 @@ public sealed partial class MainViewModel
             return;
 
         var first = listening[0];
-        SelectedMonitorDevice = RenderDevicesWithNone.FirstOrDefault(d => d.Id == first.Id) ?? first;
+        ListenOn(first);
 
         // One device mix per other listening device; device mixes for devices no longer listened on go
         var others = listening.Skip(1).ToList();
@@ -440,7 +440,7 @@ public sealed partial class MainViewModel
             var mix = MixBuses.FirstOrDefault(m => m.IsDeviceMix && m.OutputDeviceId == device.Id);
             if (mix == null)
             {
-                mix = new OutputMixBusModel { Name = ShortDeviceName(device.Name), Icon = "", IsDeviceMix = true, OutputDeviceId = device.Id };
+                mix = new OutputMixBusModel { Name = ShortDeviceName(device.Name), Icon = "", IsDeviceMix = true, OutputDeviceId = device.Id, ListenKind = device.ListenKind };
                 MixBuses.Add(mix);
                 Config.MixBuses.Add(mix);
             }

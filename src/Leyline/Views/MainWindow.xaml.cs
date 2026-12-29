@@ -88,6 +88,12 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        InitFx();
+        _vm.ListeningRateChanged += () =>
+        {
+            if (_vm.IsSettingsOpen && SettingsDevicesPanel.Visibility == Visibility.Visible)
+                FillPlaybackRates();
+        };
         ApplyElementTheme(ThemeService.CurrentIsLightMode);
         ThemeService.ThemeChanged += OnThemeChanged;
 
@@ -111,6 +117,18 @@ public sealed partial class MainWindow : Window
     private void OnThemeChanged(bool isLight)
     {
         ApplyElementTheme(isLight);
+        // These are built in code with the theme's colours. Queued: importing a backup changes the theme before the
+        // channels it brings are in place.
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            CloseLasso();
+            (_lassoOverlay?.Parent as Panel)?.Children.Remove(_lassoOverlay);
+            _lassoOverlay = null;
+            BuildStripMixer();
+            if (_flowRunning)
+                BuildFlow();
+            FxRack.ApplyTheme();
+        });
     }
 
     private void ApplyElementTheme(bool isLight)
@@ -182,6 +200,7 @@ public sealed partial class MainWindow : Window
         ThemeService.ThemeChanged -= OnThemeChanged;
         NotificationService.Shutdown();
         _vm.StopDeviceWatch();
+        FxRack.Hide();
         _vm.Dispose();
         Close();
         Application.Current.Exit();
@@ -200,13 +219,16 @@ public sealed partial class MainWindow : Window
         ThemeService.ThemeChanged -= OnThemeChanged;
         NotificationService.Shutdown();
         _vm.StopDeviceWatch();
+        FxRack.Hide();
         _vm.Dispose();
     }
 
     #region Left Sidebar Navigation & Compact Mini-Mixer
 
-    private void SelectMainView(int index)
+    private void SelectMainView(int index, FxChainModel? fx = null)
     {
+        if (index != 2)
+            _viewBeforeFx = index;
         _vm.SelectedTabIndex = index;
         MixesView.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         AudioFlowView.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -216,13 +238,18 @@ public sealed partial class MainWindow : Window
 
         NavMixesBtn.Style = index == 0 ? activeStyle : normalStyle;
         NavAudioFlowBtn.Style = index == 1 ? activeStyle : normalStyle;
+        NavEffectsBtn.Style = index == 2 ? activeStyle : normalStyle;
 
+        CloseLasso();
         if (index == 1)
             _vm.RefreshActiveAppSessions();
+        ShowFlow(index == 1);
+        ShowFx(index == 2, fx);
     }
 
     private void NavMixes_Click(object sender, RoutedEventArgs e) => SelectMainView(0);
     private void NavAudioFlow_Click(object sender, RoutedEventArgs e) => SelectMainView(1);
+    private void NavEffects_Click(object sender, RoutedEventArgs e) => SelectMainView(2);
 
     private void ToggleCompactWindow_Click(object sender, RoutedEventArgs e)
     {
@@ -390,7 +417,7 @@ public sealed partial class MainWindow : Window
     private void OpenChannelEffects_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is ChannelStripModel ch)
-            OpenFxRack(ch.Name, ch.Fx);
+            OpenFxRack(ch.Fx);
     }
 
     private void SyncModalDeviceCombos(ChannelStripModel ch)
@@ -539,33 +566,7 @@ public sealed partial class MainWindow : Window
     {
         var ch = (sender as FrameworkElement)?.Tag as ChannelStripModel ?? _vm.SelectedConfigChannel;
         if (ch != null)
-            OpenFxRack(ch.Name, ch.Fx);
-    }
-
-    /// <summary>
-    /// Opens the effects rack on one chain. Its channel picker lists every channel on the mixer plus the two master
-    /// buses.
-    /// </summary>
-    private void OpenFxRack(string name, FxChainModel chain)
-    {
-        var targets = new List<FxRackTarget>();
-        foreach (var ch in _vm.Channels)
-        {
-            string id = ch.Id;
-            targets.Add(new FxRackTarget(ch.Name, ch.Fx, () => _vm.Engine.GetChannelProcessor(id)?.DspProcessor, ch));
-        }
-        targets.Add(new FxRackTarget("Personal Mix master", _vm.Config.MonitorMasterFx, () => _vm.Engine.MonitorMasterDsp));
-        targets.Add(new FxRackTarget("Stream mix master", _vm.Config.StreamMasterFx, () => _vm.Engine.StreamMasterDsp));
-
-        int index = targets.FindIndex(t => ReferenceEquals(t.Chain, chain));
-        if (index < 0)
-        {
-            targets.Insert(0, new FxRackTarget(name, chain, () => null));
-            index = 0;
-        }
-
-        var fxWin = new FxChainWindow(targets, index, _vm.DiscoveredVstPlugins, _vm.SaveConfig);
-        fxWin.Activate();
+            OpenFxRack(ch.Fx);
     }
 
     private void ApplyBuiltInVstPreset_Click(object sender, RoutedEventArgs e)
@@ -594,15 +595,15 @@ public sealed partial class MainWindow : Window
     {
         SettingsGeneralPanel.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
         SettingsDevicesPanel.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsEffectsPanel.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
         SettingsRestorePanel.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        if (index == 1)
+            FillPlaybackRates();
 
         var activeStyle = (Style)RootGrid.Resources["NavItemActiveBtn"];
         var normalStyle = (Style)RootGrid.Resources["NavItemBtn"];
 
         SetTabGeneralBtn.Style = index == 0 ? activeStyle : normalStyle;
         SetTabDevicesBtn.Style = index == 1 ? activeStyle : normalStyle;
-        SetTabEffectsBtn.Style = index == 2 ? activeStyle : normalStyle;
         SetTabRestoreBtn.Style = index == 3 ? activeStyle : normalStyle;
     }
 
@@ -612,75 +613,15 @@ public sealed partial class MainWindow : Window
         _vm.IsSettingsOpen = true;
     }
 
-    private void OpenDriverSettings_Click(object sender, RoutedEventArgs e)
-    {
-        SelectSettingsTab(1);
-        _vm.IsSettingsOpen = true;
-    }
-
     private void SetTabGeneral_Click(object sender, RoutedEventArgs e) => SelectSettingsTab(0);
     private void SetTabDevices_Click(object sender, RoutedEventArgs e) => SelectSettingsTab(1);
-    private void SetTabEffects_Click(object sender, RoutedEventArgs e) => SelectSettingsTab(2);
+    private void SetTabEffects_Click(object sender, RoutedEventArgs e)
+    {
+        OpenFxRack(null);
+        FxRack.ShowPlugins(true);
+    }
+
     private void SetTabRestore_Click(object sender, RoutedEventArgs e) => SelectSettingsTab(3);
-
-    private void PluginBuiltInTab_Click(object sender, RoutedEventArgs e)
-    {
-        BuiltInPluginsScroll.Visibility = Visibility.Visible;
-        ScannedPluginsScroll.Visibility = Visibility.Collapsed;
-        BlockedPluginsScroll.Visibility = Visibility.Collapsed;
-        PluginBuiltInTabBtn.Style = (Style)RootGrid.Resources["MatPrimaryBtn"];
-        PluginScannedTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-        PluginBlockedTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-    }
-
-    private void PluginScannedTab_Click(object sender, RoutedEventArgs e)
-    {
-        BuiltInPluginsScroll.Visibility = Visibility.Collapsed;
-        ScannedPluginsScroll.Visibility = Visibility.Visible;
-        BlockedPluginsScroll.Visibility = Visibility.Collapsed;
-        PluginBuiltInTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-        PluginScannedTabBtn.Style = (Style)RootGrid.Resources["MatPrimaryBtn"];
-        PluginBlockedTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-    }
-
-    private void PluginBlockedTab_Click(object sender, RoutedEventArgs e)
-    {
-        BuiltInPluginsScroll.Visibility = Visibility.Collapsed;
-        ScannedPluginsScroll.Visibility = Visibility.Collapsed;
-        BlockedPluginsScroll.Visibility = Visibility.Visible;
-        PluginBuiltInTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-        PluginBlockedTabBtn.Style = (Style)RootGrid.Resources["MatPrimaryBtn"];
-        PluginScannedTabBtn.Style = (Style)RootGrid.Resources["MatBtn"];
-    }
-
-    private void OpenMasterBusFxFromSettings_Click(object sender, RoutedEventArgs e)
-    {
-        OpenFxRack("Personal Mix master", _vm.Config.MonitorMasterFx);
-    }
-
-    private void ApplyGlobalBuiltInPreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is string presetKey)
-        {
-            foreach (var ch in _vm.Channels)
-            {
-                ch.Fx.ApplyPreset(presetKey);
-                ch.NotifyFxChanged();
-            }
-            _vm.SaveConfig();
-            _vm.StatusBannerText = presetKey == "reset"
-                ? "Reset Built-in VSTs across all channels."
-                : $"Applied '{presetKey}' Built-in VST preset across all channels.";
-        }
-    }
-
-    private void ToggleAllowBlockedPlugin_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is VstPluginInfo plugin)
-        {
-            _vm.ToggleAllowBlockedPluginCommand.Execute(plugin);
-        }
-    }
 
     #endregion
 
@@ -731,43 +672,14 @@ public sealed partial class MainWindow : Window
 
     private void OpenMonitorMasterFx_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
-        OpenFxRack("Personal Mix master", _vm.Config.MonitorMasterFx);
-    }
-
-    #endregion
-
-    #region Audio Flow Actions
-
-    private void FlowAppChannelCombo_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is ComboBox combo)
-        {
-            if (combo.ItemsSource == null)
-                combo.ItemsSource = _vm.Channels;
-            if (_vm.Channels.Count > 0 && combo.SelectedIndex < 0)
-                combo.SelectedIndex = 0;
-        }
-    }
-
-    private void AssignAppToChannelFromFlow_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn &&
-            btn.Tag is AudioSessionItem app &&
-            btn.Parent is Grid parentGrid)
-        {
-            var combo = parentGrid.Children.OfType<ComboBox>().FirstOrDefault();
-            if (combo?.SelectedItem is ChannelStripModel channel)
-            {
-                _vm.RouteApplicationToChannel(app, channel);
-            }
-        }
+        OpenFxRack(_vm.Config.MonitorMasterFx);
     }
 
     #endregion
 
     #region VST Directory Actions
 
-    private void AddVstFolder_Click(object sender, RoutedEventArgs e)
+    private void AddVstFolder()
     {
         string? folder = Win32DialogService.ShowBrowseFolderDialog(
             _hwnd,

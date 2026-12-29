@@ -1,0 +1,379 @@
+<UserControl
+    x:Class="Leyline.Views.FxRackView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:Leyline.Models"
+    xmlns:local="using:Leyline.Views">
+
+    <Grid x:Name="RootGrid" Background="{ThemeResource RackBgBrush}" KeyDown="RootGrid_KeyDown">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="SliderTrackFill" Color="#2A2A2E"/>
+                        <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#34343A"/>
+                        <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#34343A"/>
+                        <!-- Effect sliders fill green up to the thumb, so how far each is turned up shows at a glance
+                             (the balance slider under the meter overrides these: it has no "amount") -->
+                        <SolidColorBrush x:Key="SliderTrackValueFill" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#5BE7AA"/>
+                        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="SliderThumbBackground" Color="#F2F2F2"/>
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#3A3A40"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#5BE7AA"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#2FB87D"/>
+                        <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#0C0C0D"/>
+                        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#0C0C0D"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#14241D"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#183026"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#183026"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#1A1A1D"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="#3DDC97"/>
+                        <SolidColorBrush x:Key="TextControlBackground" Color="#151517"/>
+                        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#19191B"/>
+                        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#151517"/>
+                        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#2A2A30"/>
+                        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#3DDC97"/>
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="SliderTrackFill" Color="#CBD0E2"/>
+                        <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#B9BFD4"/>
+                        <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#B9BFD4"/>
+                        <SolidColorBrush x:Key="SliderTrackValueFill" Color="#12804F"/>
+                        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#17975E"/>
+                        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#12804F"/>
+                        <SolidColorBrush x:Key="SliderThumbBackground" Color="#12804F"/>
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#17975E"/>
+                        <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#0E6A41"/>
+                        <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#12804F"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#17975E"/>
+                        <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#0E6A41"/>
+                        <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#D6EDE2"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPointerOver" Color="#C9E6D8"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundSelectedPressed" Color="#C9E6D8"/>
+                        <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#E1E4EE"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#12804F"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#12804F"/>
+                        <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="#12804F"/>
+                        <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF"/>
+                        <SolidColorBrush x:Key="TextControlBorderBrush" Color="#CBD0E2"/>
+                        <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#12804F"/>
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+
+                <FontFamily x:Key="RackMono">Cascadia Mono, Consolas</FontFamily>
+
+                <!-- A pill button with the faint lavender border (BYPASS, ø INV, plugin buttons). -->
+                <Style x:Key="RackPillButton" TargetType="Button">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderBrush" Value="{ThemeResource RackPillBorderBrush}"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="CornerRadius" Value="11"/>
+                    <Setter Property="Padding" Value="12,4"/>
+                    <Setter Property="Foreground" Value="{ThemeResource RackLabelBrush}"/>
+                    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+                    <Setter Property="FontSize" Value="12"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="CharacterSpacing" Value="80"/>
+                </Style>
+            </ResourceDictionary>
+        </Grid.Resources>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header: channel, channel picker, bypass the whole chain, close -->
+        <Border Grid.Row="0" Background="{ThemeResource RackPanelBrush}" BorderBrush="{ThemeResource RackLineBrush}" BorderThickness="0,0,0,1" Padding="12,9,10,9">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="3" Height="18" Background="{ThemeResource RackGreenBrush}" CornerRadius="1.5" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ChannelTitleText" Grid.Column="1" Text="MICROPHONE" FontSize="14" FontWeight="Bold"
+                           CharacterSpacing="40" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <ComboBox x:Name="ChannelPicker" Grid.Column="2" MinWidth="88" Height="28" Padding="8,2"
+                          FontFamily="{StaticResource RackMono}" FontSize="12.5" Background="{ThemeResource RackFieldBrush}" BorderBrush="{ThemeResource RackFieldBorderBrush}"
+                          SelectionChanged="ChannelPicker_SelectionChanged" ToolTipService.ToolTip="Show another channel's effects"/>
+                <!-- A panel leaves no gap for the buttons that are hidden -->
+                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="BypassAllButton" Content="BYPASS" Style="{StaticResource RackPillButton}"
+                            Click="BypassAll_Click" ToolTipService.ToolTip="Bypass every effect on this channel"/>
+                    <Button x:Name="AllowAllButton" Content="ALLOW ALL" Style="{StaticResource RackPillButton}" Visibility="Collapsed"
+                            Click="AllowAll_Click" ToolTipService.ToolTip="Allow every blocked plugin and every instrument"/>
+                    <Button x:Name="ScanButton" Content="SCAN AGAIN" Style="{StaticResource RackPillButton}" Visibility="Collapsed"
+                            Click="Scan_Click" ToolTipService.ToolTip="Look for plugins on this PC again"/>
+                    <Button x:Name="PluginsButton" Content="PLUGINS" Style="{StaticResource RackPillButton}" Click="Plugins_Click"
+                            ToolTipService.ToolTip="Your plugins, blocked plugins and presets"/>
+                    <Button Background="Transparent" BorderThickness="0" Padding="8,6" Click="Close_Click"
+                            ToolTipService.ToolTip="Back to the mixer" AutomationProperties.Name="Close effects">
+                        <FontIcon Glyph="&#xE711;" FontSize="11" Foreground="{ThemeResource RackLabelBrush}"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid x:Name="RackBody" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="222"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: the chain -->
+            <Border Grid.Column="0" Background="{ThemeResource RackPanelBrush}" BorderBrush="{ThemeResource RackLineBrush}" BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <ListView x:Name="NodeList" Grid.Row="0" Padding="8,10,8,0" SelectionMode="Single"
+                              CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                              SelectionChanged="NodeList_SelectionChanged">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                <Setter Property="MinHeight" Value="30"/>
+                                <Setter Property="CornerRadius" Value="6"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="models:FxNodeModel">
+                                <Grid Padding="8,6,4,6" ColumnSpacing="6" Opacity="{x:Bind local:FxRackView.BypassOpacity(Bypassed), Mode=OneWay}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Grid.Column="0" Glyph="&#xE700;" FontSize="10" Foreground="{ThemeResource RackFaintBrush}"
+                                              ToolTipService.ToolTip="Drag to reorder"/>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind DisplayName}" FontFamily="Cascadia Mono, Consolas"
+                                               FontSize="12.5" FontWeight="Bold" CharacterSpacing="60" Foreground="{ThemeResource RackTextBrush}"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    <ToggleButton Grid.Column="2" Content="BYP" IsChecked="{x:Bind Bypassed, Mode=TwoWay}"
+                                                  Padding="7,1" MinWidth="0" MinHeight="0" CornerRadius="8" FontSize="10.5"
+                                                  FontFamily="Cascadia Mono, Consolas" FontWeight="SemiBold"
+                                                  Background="{ThemeResource RackCardBrush}" BorderBrush="{ThemeResource RackPillBorderBrush}" BorderThickness="1" Foreground="{ThemeResource RackLabelBrush}"
+                                                  ToolTipService.ToolTip="Bypass this effect"/>
+                                    <Button Grid.Column="3" Tag="{x:Bind}" Click="RemoveNode_Click" Background="Transparent"
+                                            BorderThickness="0" Padding="6,4" MinWidth="0" ToolTipService.ToolTip="Remove">
+                                        <FontIcon Glyph="&#xE711;" FontSize="9" Foreground="{ThemeResource RackLabelBrush}"/>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Grid Grid.Row="1" Margin="10,10,10,10" Height="32">
+                        <Rectangle Stroke="{ThemeResource RackOutlineBrush}" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="6" RadiusY="6"/>
+                        <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"
+                                BorderThickness="0" Click="AddNode_Click">
+                            <TextBlock Text="+  ADD NODE" FontFamily="{StaticResource RackMono}" FontSize="10.5"
+                                       FontWeight="SemiBold" CharacterSpacing="100" Foreground="{ThemeResource RackTextBrush}"/>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Middle (controls) and right (meter) -->
+            <Grid Grid.Column="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="200"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- The content clips at the padding's inner edge, and a slider's thumb (larger on hover) reaches past
+                     the slider's ends: keep the padding small and inset the content instead, so a thumb at 0 or
+                     100 % stays whole -->
+                <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Padding="12,18,6,24">
+                    <StackPanel Margin="12,0,14,0">
+                        <TextBlock x:Name="NodeTitleText" Text="" FontSize="15" FontWeight="Bold" CharacterSpacing="30"
+                                   Foreground="{ThemeResource RackTextBrush}" Margin="0,4,0,12"/>
+                        <Border Height="1" Background="{ThemeResource RackLineBrush}" Margin="0,0,0,14"/>
+                        <StackPanel x:Name="ControlsHost" Spacing="6"/>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <Border Grid.Column="1" BorderBrush="{ThemeResource RackLineBrush}" BorderThickness="1,0,0,0" Margin="0,18,0,18" Padding="16,0,16,0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="MeterValueText" Grid.Row="0" Text="-∞ dB" HorizontalAlignment="Center"
+                                   FontFamily="{StaticResource RackMono}" FontSize="12" FontWeight="Bold" Foreground="{ThemeResource RackTextBrush}" Margin="0,0,0,10"/>
+                        <local:RackMeter x:Name="OutputMeter" Grid.Row="1"/>
+                        <StackPanel Grid.Row="2" Spacing="6" Margin="0,10,0,0">
+                            <Slider x:Name="OutputPanSlider" Minimum="-100" Maximum="100" StepFrequency="1" Value="0"
+                                    ValueChanged="OutputPan_ValueChanged" RightTapped="OutputPan_RightTapped"
+                                    ToolTipService.ToolTip="Balance after the chain (right-click to center)">
+                                <!-- A balance has no "amount": no fill up to the thumb, unlike the effect sliders -->
+                                <Slider.Resources>
+                                    <ResourceDictionary>
+                                        <ResourceDictionary.ThemeDictionaries>
+                                            <ResourceDictionary x:Key="Default">
+                                                <SolidColorBrush x:Key="SliderTrackValueFill" Color="#2A2A2E"/>
+                                                <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#34343A"/>
+                                                <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#34343A"/>
+                                                <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#F2F2F2"/>
+                                            </ResourceDictionary>
+                                            <ResourceDictionary x:Key="Light">
+                                                <SolidColorBrush x:Key="SliderTrackValueFill" Color="#CBD0E2"/>
+                                                <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#B9BFD4"/>
+                                                <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#B9BFD4"/>
+                                                <SolidColorBrush x:Key="SliderThumbBackground" Color="#5A5E68"/>
+                                                <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#44474F"/>
+                                                <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="#FFFFFF"/>
+                                            </ResourceDictionary>
+                                        </ResourceDictionary.ThemeDictionaries>
+                                    </ResourceDictionary>
+                                </Slider.Resources>
+                            </Slider>
+                            <Grid Margin="0,-6,0,0">
+                                <TextBlock Text="L" FontFamily="{StaticResource RackMono}" FontSize="10.5" Foreground="{ThemeResource RackFaintBrush}"/>
+                                <TextBlock x:Name="OutputPanText" Text="Center" HorizontalAlignment="Center" FontFamily="{StaticResource RackMono}" FontSize="10.5" Foreground="{ThemeResource RackLabelBrush}"/>
+                                <TextBlock Text="R" HorizontalAlignment="Right" FontFamily="{StaticResource RackMono}" FontSize="10.5" Foreground="{ThemeResource RackFaintBrush}"/>
+                            </Grid>
+                            <Button x:Name="InvertButton" Content="ø INV" HorizontalAlignment="Center" Style="{StaticResource RackPillButton}"
+                                    Click="Invert_Click" ToolTipService.ToolTip="Flip the polarity of this channel's output"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Plugins: what comes with Leyline, what it found on this PC and what it blocked (FxRackView.Plugins.cs) -->
+        <Grid x:Name="PluginsBody" Grid.Row="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="222"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Background="{ThemeResource RackPanelBrush}" BorderBrush="{ThemeResource RackLineBrush}" BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <ListView x:Name="PluginTabs" Grid.Row="0" Padding="8,10,8,0" SelectionMode="Single" SelectionChanged="PluginTabs_SelectionChanged">
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,0,4"/>
+                                <Setter Property="MinHeight" Value="30"/>
+                                <Setter Property="CornerRadius" Value="6"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListViewItem Tag="BuiltIn">
+                            <Grid Padding="10,6,10,6" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Built-in" FontFamily="{StaticResource RackMono}" FontSize="12.5" FontWeight="Bold"
+                                           CharacterSpacing="60" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BuiltInCount" Grid.Column="1" FontFamily="{StaticResource RackMono}" FontSize="11.5"
+                                           Foreground="{ThemeResource RackDimBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </ListViewItem>
+                        <ListViewItem Tag="Yours">
+                            <Grid Padding="10,6,10,6" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Your plugins" FontFamily="{StaticResource RackMono}" FontSize="12.5" FontWeight="Bold"
+                                           CharacterSpacing="60" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="YoursCount" Grid.Column="1" FontFamily="{StaticResource RackMono}" FontSize="11.5"
+                                           Foreground="{ThemeResource RackDimBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </ListViewItem>
+                        <ListViewItem Tag="Instruments">
+                            <Grid Padding="10,6,10,6" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Instruments" FontFamily="{StaticResource RackMono}" FontSize="12.5" FontWeight="Bold"
+                                           CharacterSpacing="60" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="InstrumentsCount" Grid.Column="1" FontFamily="{StaticResource RackMono}" FontSize="11.5"
+                                           Foreground="{ThemeResource RackDimBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </ListViewItem>
+                        <ListViewItem Tag="Blocked">
+                            <Grid Padding="10,6,10,6" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Blocked" FontFamily="{StaticResource RackMono}" FontSize="12.5" FontWeight="Bold"
+                                           CharacterSpacing="60" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="BlockedCount" Grid.Column="1" FontFamily="{StaticResource RackMono}" FontSize="11.5"
+                                           Foreground="{ThemeResource RackDimBrush}" VerticalAlignment="Center"/>
+                            </Grid>
+                        </ListViewItem>
+                    </ListView>
+                    <Grid Grid.Row="1" Margin="10,10,10,10" Height="32">
+                        <Rectangle Stroke="{ThemeResource RackOutlineBrush}" StrokeThickness="1" StrokeDashArray="4,3" RadiusX="6" RadiusY="6"/>
+                        <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent"
+                                BorderThickness="0" Click="AddFolder_Click" ToolTipService.ToolTip="Look for plugins in another folder too">
+                            <TextBlock Text="+  ADD FOLDER" FontFamily="{StaticResource RackMono}" FontSize="10.5"
+                                       FontWeight="SemiBold" CharacterSpacing="100" Foreground="{ThemeResource RackTextBrush}"/>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+            <ScrollViewer x:Name="PluginsScroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="12,18,6,24">
+                <StackPanel Margin="12,0,14,0">
+                    <TextBlock x:Name="PluginsTitleText" FontSize="15" FontWeight="Bold" CharacterSpacing="30"
+                               Foreground="{ThemeResource RackTextBrush}" Margin="0,4,0,12"/>
+                    <Border Height="1" Background="{ThemeResource RackLineBrush}" Margin="0,0,0,14"/>
+                    <StackPanel x:Name="PluginsHost" Spacing="6"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Add DSP node gallery -->
+        <Grid x:Name="GalleryOverlay" Grid.RowSpan="2" Visibility="Collapsed" Background="#99000000" Tapped="GalleryOverlay_Tapped">
+            <Border x:Name="GalleryCard" HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="520" Margin="10,10,0,10"
+                    Background="{ThemeResource RackPopupBrush}" BorderBrush="{ThemeResource RackFieldBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="16,16,8,10"
+                    Tapped="GalleryCard_Tapped">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,8,0">
+                        <TextBlock x:Name="GalleryTitleText" Text="ADD DSP NODE" FontFamily="{StaticResource RackMono}" FontSize="12"
+                                   FontWeight="Bold" CharacterSpacing="120" Foreground="{ThemeResource RackTextBrush}" VerticalAlignment="Center"/>
+                        <Button x:Name="GalleryBackButton" HorizontalAlignment="Right" Content="BACK" Visibility="Collapsed"
+                                Style="{StaticResource RackPillButton}" Click="GalleryBack_Click"/>
+                    </Grid>
+                    <TextBox x:Name="GallerySearchBox" Grid.Row="1" Margin="0,0,8,0" FontFamily="{StaticResource RackMono}" FontSize="12"
+                             PlaceholderText="Search effects (try reverb, telephone, robot)" TextChanged="GallerySearch_TextChanged"/>
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+                        <StackPanel x:Name="GalleryHost" Spacing="6"/>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

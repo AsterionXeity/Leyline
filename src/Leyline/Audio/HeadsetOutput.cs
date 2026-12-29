@@ -18,6 +18,9 @@ public sealed class HeadsetOutput(MMDevice device, int latencyMs) : IWavePlayer
     const uint SharedFlags = (uint)(AudioClientStreamFlags.EventCallback | AudioClientStreamFlags.AutoConvertPcm |
                                     AudioClientStreamFlags.SrcDefaultQuality);
 
+    // AUDCLNT_E_DEVICE_INVALIDATED: the device is gone, or changing its format just now
+    const int DeviceInvalidated = unchecked((int)0x88890004);
+
     AudioClient? _client;
     AudioRenderClient? _render;
     IWaveProvider? _source;
@@ -45,7 +48,7 @@ public sealed class HeadsetOutput(MMDevice device, int latencyMs) : IWavePlayer
             _client = Open(waveProvider.WaveFormat, SharedFlags | PreventLoopbackCapture);
             IsHiddenFromRecording = true;
         }
-        catch (COMException)
+        catch (COMException ex) when (ex.HResult != DeviceInvalidated)
         {
             // Hearing the mix matters more than hiding it
             _client = Open(waveProvider.WaveFormat, SharedFlags);
