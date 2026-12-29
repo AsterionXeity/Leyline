@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leyline: an audio mixer and router for Windows</title>
+  <meta name="description" content="Leyline puts the apps on your PC on faders, and lets you choose what you hear, what your stream hears and what your call hears. Free and open source, for Windows 10 and 11.">
+  <meta name="theme-color" content="#161618">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Leyline: an audio mixer and router for Windows">
+  <meta property="og:description" content="Put your apps on faders. Choose what you hear, what your stream hears and what your call hears.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/AsterionXeity/Leyline/main/docs/images/mixer.png">
+  <meta property="og:image:width" content="1464">
+  <meta property="og:image:height" content="871">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/mixer.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top wrap">
+    <a class="brand" href="/">
+      <img src="/images/leyline.png" alt="" width="32" height="32">
+      <span>Leyline</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#devices">Devices</a>
+      <a href="#effects">Effects</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/AsterionXeity/Leyline">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <h1>Mix every app on your PC</h1>
+      <p class="lead">Leyline splits your PC’s sound into channels. You choose what goes to your headphones, your stream and your call, and set how loud each one is.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/AsterionXeity/Leyline/releases/latest/download/Leyline-Setup.exe">Download for Windows</a>
+        <a class="textlink" href="https://github.com/AsterionXeity/Leyline/releases/latest">Release notes and portable zip</a>
+      </div>
+      <p class="fine">Free and open source. Needs an Intel or AMD PC with 64-bit Windows 11, or Windows 10 version 2004 or later.</p>
+    </section>
+
+    <section class="demo wrap" aria-labelledby="demo-title">
+      <div class="demo-head" id="demo-head">
+        <h2 id="demo-title">Try the routing</h2>
+        <p>Switch a channel on or off and see who hears it. This is a model of the mixer: it plays no sound.</p>
+      </div>
+      <div class="patch" id="patch">
+        <noscript><p class="fine">The interactive mixer needs JavaScript. There’s a picture of the real one below.</p></noscript>
+      </div>
+      <p class="sr" id="patch-status" role="status"></p>
+    </section>
+
+    <section class="wrap shot">
+      <h2>The real thing</h2>
+      <p class="intro">One strip per channel, with its fader, meter, effects, mute and solo. Your outputs and buses sit on the right. Faders go up to +12&nbsp;dB for the apps that are always too quiet.</p>
+      <a href="/images/mixer.png">
+        <img src="/images/mixer.png" width="1464" height="871" loading="lazy" decoding="async" alt="Leyline’s mixer window, with seven channel strips from Desktop to Microphone, a headphones output and two buses. Green meters show the levels.">
+      </a>
+      <p class="fine">Taken in an earlier 2.0 version, so some details look different now.</p>
+    </section>
+
+    <section class="wrap" id="devices">
+      <h2>It shows up in Windows as a sound card</h2>
+      <p class="intro">Leyline adds its own playback and recording devices, so any app can use them. A background service keeps them there when the Leyline window is closed. The driver underneath is signed by Microsoft, so you don’t need test mode.</p>
+      <div class="split">
+        <div>
+          <h3>Apps play into these</h3>
+          <dl>
+            <div><dt>System</dt><dd>Windows sounds and everything you haven’t sorted</dd></div>
+            <div><dt>Game</dt><dd>Your games</dd></div>
+            <div><dt>Browser</dt><dd>Chrome, Firefox, Edge</dd></div>
+            <div><dt>Music</dt><dd>Spotify and other players</dd></div>
+            <div><dt>Voice Chat</dt><dd>Discord and other calls</dd></div>
+            <div><dt>Stream Apps</dt><dd>OBS, Streamer.bot and alerts</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3>Apps record from these</h3>
+          <dl>
+            <div><dt>Microphone</dt><dd>Your mic with its effects. Pick it in Discord</dd></div>
+            <div><dt>Stream Mix</dt><dd>Everything your stream should hear. Pick it in OBS</dd></div>
+            <div><dt>Discord Record</dt><dd>Your call on its own, for a separate track in OBS</dd></div>
+          </dl>
+        </div>
+      </div>
+      <p class="aside">Sharing your whole screen in Discord normally records a mixer’s output as well as the apps, so people hear everything twice. Leyline keeps what it plays in your headphones out of the recording.</p>
+    </section>
+
+    <section class="wrap" id="effects">
+      <h2>Effects on every channel</h2>
+      <p class="intro">Chain as many as you like, or load the 64-bit VST2 and VST3 effects you already own.</p>
+      <dl class="fx">
+        <div><dt>Clean up a voice</dt><dd>Noise Suppression, Gate, De-esser, High-pass, Downward Expander</dd></div>
+        <div><dt>Control the level</dt><dd>Compressor, Limiter, Gain, Upward Expander, Transient</dd></div>
+        <div><dt>Shape the tone</dt><dd>EQ, Low-pass, Saturator</dd></div>
+        <div><dt>Mess it up on purpose</dt><dd>Comms, for phone, radio, megaphone and underwater sounds, and Bitcrush</dd></div>
+      </dl>
+    </section>
+
+    <section class="wrap" id="install">
+      <h2>Install it</h2>
+      <ol class="steps">
+        <li><strong>Run <a href="https://github.com/AsterionXeity/Leyline/releases/latest/download/Leyline-Setup.exe">Leyline-Setup.exe</a>.</strong> It also installs <a href="https://github.com/vadimgrn/usbip-win2">usbip-win2</a>, the driver behind Leyline’s devices. The installer isn’t code-signed yet, so Windows may warn you about an unknown publisher.</li>
+        <li><strong>Pick your headphones and microphone.</strong> Leyline asks the first time it starts, then helps you sort your apps into channels.</li>
+        <li><strong>Keep System as your default output.</strong> Setup makes Leyline’s System device the Windows default, so apps you haven’t sorted go through the mixer too. Windows sometimes switches to another new device by itself. If sound goes missing, choose System again in Windows’ sound settings.</li>
+      </ol>
+      <p class="intro">Stuck, or found a bug? <a href="https://github.com/AsterionXeity/Leyline/issues">Open an issue on GitHub</a>.</p>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p>Leyline is licensed under the <a href="https://github.com/AsterionXeity/Leyline/blob/main/LICENSE">GNU GPL v3.0</a>.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/AsterionXeity/Leyline">Source code</a>
+      <a href="https://github.com/AsterionXeity/Leyline/blob/main/CONTRIBUTING.md">Contributing</a>
+      <a href="https://github.com/AsterionXeity/Leyline/blob/main/SECURITY.md">Report a security problem</a>
+    </nav>
+  </footer>
+</body>
+</html>
