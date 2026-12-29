@@ -155,6 +155,14 @@ public sealed class AudioEngine : IDisposable
             try { defaultCaptureId = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Multimedia).ID; } catch { }
             try { defaultRenderId = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia).ID; } catch { }
 
+            // The physical devices with inputs, and whether those are all microphones (disabled and unplugged ones too)
+            var microphones = new Dictionary<Guid, bool>();
+            foreach (var dev in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active | DeviceState.Disabled | DeviceState.Unplugged))
+            {
+                if (PhysicalDeviceOf(dev) is { } recorder)
+                    microphones[recorder] = FormFactorOf(dev) == 4 && microphones.GetValueOrDefault(recorder, true);
+            }
+
             foreach (var dev in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
             {
                 // Strictly exclude Elgato drivers as requested
@@ -186,7 +194,8 @@ public sealed class AudioEngine : IDisposable
                     Kind = isVirt ? AudioEndpointKind.VirtualEndpoint : AudioEndpointKind.RenderOutput,
                     IsDefault = dev.ID == defaultRenderId,
                     IsVirtual = isVirt,
-                    ListenKind = ListenKindOf(dev, dev.FriendlyName)
+                    ListenKind = ListenKindOf(dev, dev.FriendlyName),
+                    IsMicrophoneJack = PhysicalDeviceOf(dev) is { } player && microphones.GetValueOrDefault(player) && !IsSoundAdapterName(dev.FriendlyName)
                 });
             }
         }
@@ -196,18 +205,47 @@ public sealed class AudioEngine : IDisposable
         return list;
     }
 
-    // PKEY_AudioEndpoint_FormFactor: what Windows takes the device for (1 is speakers, 3 headphones, 5 a headset)
+    // PKEY_AudioEndpoint_FormFactor: what Windows takes the device for (1 is speakers, 3 headphones, 4 a microphone,
+    // 5 a headset)
     private static readonly PropertyKey FormFactor = new(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
 
-    private static ListenKind ListenKindOf(MMDevice device, string name)
+    private static int FormFactorOf(MMDevice device)
     {
-        int form = -1;
         try
         {
             if (device.Properties.Contains(FormFactor))
-                form = Convert.ToInt32(device.Properties[FormFactor].Value);
+                return Convert.ToInt32(device.Properties[FormFactor].Value);
         }
         catch { }
+        return -1;
+    }
+
+    // PKEY_Device_ContainerId: the same for everything in one physical device
+    private static readonly PropertyKey ContainerId = new(new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+    private static readonly Guid ThisPc = new("00000000-0000-0000-ffff-ffffffffffff");
+
+    // A USB sound adapter has a microphone input as well, but speakers may well be plugged into it. They are called
+    // "USB Audio Device", "USB PnP Sound Device", "USB Audio CODEC"; a microphone goes by its own name.
+    private static bool IsSoundAdapterName(string name) =>
+        name.Contains("Audio", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("Sound", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains("DAC", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The device an endpoint is part of; null for what is built into the PC (and virtual devices).</summary>
+    private static Guid? PhysicalDeviceOf(MMDevice device)
+    {
+        try
+        {
+            if (device.Properties.Contains(ContainerId) && device.Properties[ContainerId].Value is Guid id && id != Guid.Empty && id != ThisPc)
+                return id;
+        }
+        catch { }
+        return null;
+    }
+
+    private static ListenKind ListenKindOf(MMDevice device, string name)
+    {
+        int form = FormFactorOf(device);
         // The name first: many USB headsets tell Windows they are speakers
         return ListenKindOf(name) is var byName and not ListenKind.Other ? byName
             : form is 3 or 5 ? ListenKind.Headphones
@@ -505,7 +543,7 @@ public sealed class AudioEngine : IDisposable
                     return;
                 }
 
-                _monitorOut = CreateListeningOutput(target);
+                _monitorOut = new HeadsetOutput(target, OutputLatencyMs);
                 _monitorOut.Init(GetMonitorSource(_listeningMixIndex));
                 _monitorOut.Play();
             }
@@ -719,7 +757,7 @@ public sealed class AudioEngine : IDisposable
             if (mixIsRead)
                 (source, tap) = mix.AddTap();
 
-            output = CreateListeningOutput(device);
+            output = new HeadsetOutput(device, OutputLatencyMs);
             output.Init(source);
             output.Play();
             _extraOutputs.Add(new ExtraOutput(mixIndex, deviceId, output, tap));
@@ -764,16 +802,6 @@ public sealed class AudioEngine : IDisposable
     }
 
     /// <summary>
-    /// An output to a device you listen on. Real devices are kept out of other apps' recordings of the PC, or a full
-    /// screen share in Discord would hold every sound twice (see <see cref="HeadsetOutput"/>). Virtual devices (Steam
-    /// Streaming Speakers, VoiceMeeter) exist to be recorded by their own program, so those play normally.
-    /// </summary>
-    private static IWavePlayer CreateListeningOutput(MMDevice device) =>
-        IsVirtualEndpointName(device.FriendlyName)
-            ? new WindowsOutput(device, OutputLatencyMs)
-            : new HeadsetOutput(device, OutputLatencyMs);
-
-    /// <summary>
     /// Plays a mix into a Leyline cable (a cable device ID, see LeylineCableService.CableDeviceId) or a Windows
     /// playback device. Null when the device is missing or fails to open. <paramref name="recordable"/>: the device is
     /// there for other programs to record (a Stream output you chose), so they must be able to.
@@ -795,7 +823,7 @@ public sealed class AudioEngine : IDisposable
                     return null;
                 output = recordable
                     ? new WindowsOutput(target, OutputLatencyMs)
-                    : CreateListeningOutput(target);
+                    : new HeadsetOutput(target, OutputLatencyMs);
             }
             output.Init(mix);
             output.Play();

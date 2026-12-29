@@ -30,6 +30,9 @@ public sealed class AudioDeviceInfo
     /// <summary>Speakers (Leyline's own and other virtual devices say so too).</summary>
     public bool IsSpeakers => ListenKind == ListenKind.Speakers;
 
+    /// <summary>The headphone jack on a microphone, which Windows calls speakers.</summary>
+    public bool IsMicrophoneJack { get; set; }
+
     public bool IsNone => string.IsNullOrEmpty(Id);
 
     public string DisplayBadge => IsNone

@@ -16,6 +16,8 @@ public partial class App : Application
         InitializeComponent();
         // Audio runs in this process: avoid the long blocking garbage collections that would stall it (a click)
         System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+        // Also when the service runs the sound card: the app's side of the cables needs the 1 ms timer too
+        VirtualAudio.PreciseTimer.Enable();
         // A UI error otherwise only shows as a crash in WinUI with no message: write what it was to the log
         UnhandledException += (_, e) => LeylineDriverService.Log($"UI error: {e.Exception}");
     }

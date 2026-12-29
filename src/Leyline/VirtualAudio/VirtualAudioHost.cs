@@ -109,7 +109,7 @@ public sealed class VirtualAudioHost : ICableHost
             if (_started) return;
             _started = true;
         }
-        timeBeginPeriod(1);   // the cable streams and the USB/IP pacing run on 1 ms sleeps
+        PreciseTimer.Enable();   // the cable streams and the USB/IP pacing run on 1 ms sleeps
         SetStage("Starting Leyline's sound card", busy: true);
         try
         {
@@ -502,6 +502,4 @@ public sealed class VirtualAudioHost : ICableHost
             return ex.Message;
         }
     }
-
-    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
 }

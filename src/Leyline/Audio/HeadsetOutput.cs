@@ -12,8 +12,9 @@ namespace Leyline.Audio;
 /// </summary>
 public sealed class HeadsetOutput(MMDevice device, int latencyMs) : IWavePlayer
 {
-    // AUDCLNT_STREAMFLAGS_PREVENT_LOOPBACK_CAPTURE: keeps the stream out of device and process loopback recordings.
-    // Not in the public SDK headers; measured to work on Windows 10 19045.
+    // AUDCLNT_STREAMFLAGS_PREVENT_LOOPBACK_CAPTURE: keeps the stream out of process loopback recordings (all of the PC
+    // but one program, as Discord makes). A recording of the device itself still has it, so programs that record a
+    // virtual device (Steam, VoiceMeeter) keep working. Not in the public SDK headers; measured on Windows 10 19045.
     const uint PreventLoopbackCapture = 0x01000000;
     const uint SharedFlags = (uint)(AudioClientStreamFlags.EventCallback | AudioClientStreamFlags.AutoConvertPcm |
                                     AudioClientStreamFlags.SrcDefaultQuality);

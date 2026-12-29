@@ -150,12 +150,13 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// This PC's speakers, while you don't listen on any yet: each channel then has a button to play there. Virtual
-    /// ones (Steam Streaming Speakers) aren't speakers you can hear.
+    /// ones (Steam Streaming Speakers) aren't speakers you can hear, and neither is the headphone jack on a microphone.
     /// </summary>
     public List<AudioDeviceInfo> SpeakersToOffer() =>
-        MixBuses.Any(m => m.IsDeviceMix && PlaysOnSpeakers(m)) || SelectedMonitorDevice is { IsSpeakers: true, IsVirtual: false }
+        MixBuses.Any(m => m.IsDeviceMix && PlaysOnSpeakers(m) && ListenDeviceOf(m) is not { IsMicrophoneJack: true }) ||
+        SelectedMonitorDevice is { IsSpeakers: true, IsVirtual: false, IsMicrophoneJack: false }
             ? []
-            : UnusedListenDevices().Where(d => d.IsSpeakers && !d.IsVirtual).ToList();
+            : UnusedListenDevices().Where(d => d is { IsSpeakers: true, IsVirtual: false, IsMicrophoneJack: false }).ToList();
 
     /// <summary>Another place to listen: a mix of its own that plays on that device.</summary>
     public void AddDeviceMix(AudioDeviceInfo device)
