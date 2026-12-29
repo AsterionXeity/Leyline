@@ -134,14 +134,8 @@ jobs:
             ## Leyline ${{ steps.version.outputs.version }}
             Audio router, matrix mixer and VST host for Windows 10 (2004+) and 11.
             Built by GitHub Actions from commit `${{ github.sha }}`.
-
-            ### Install
-            Run **`Leyline-Setup.exe`**. It also installs [usbip-win2](https://github.com/vadimgrn/usbip-win2), whose
-            Microsoft-signed driver runs Leyline Virtual Audio (System, Game, Browser, Music, Voice Chat, Stream Mix and
-            Microphone devices). No test signing is needed. The devices exist while Leyline runs.
-
-            `Leyline-win-x64-portable.zip` contains the same files without an installer; Leyline offers to install
-            usbip-win2 on first launch (one administrator approval).
+          # GitHub's own list of merged pull requests, added under the text above
+          generate_release_notes: true
           files: |
             dist/Leyline-Setup.exe
             dist/Leyline-win-x64-portable.zip
