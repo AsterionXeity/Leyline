@@ -224,7 +224,7 @@ public static class ConfigService
                     AccentHex = "#448AFF",
                     SourceType = ChannelSourceType.MicrophoneInput,
                     DeviceId = string.Empty,
-                    DeviceName = "None (Unselected)",
+                    DeviceName = "None",
                     InputVolume = 0.90f,
                     PersonalMix = new MixSendState { IsEnabled = true, Volume = 0.85f, IsMuted = true },
                     StreamMix   = new MixSendState { IsEnabled = true, Volume = 0.90f, IsMuted = false },

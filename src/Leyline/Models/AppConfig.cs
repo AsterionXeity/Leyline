@@ -17,8 +17,12 @@ public sealed class AppConfig
 
     public int ListeningMixIndex { get; set; } = 0; // 0: Personal Mix, 1: Stream Mix, 2: Discord Record Mix, 3: Mic Rec Mix
 
-    // Default to empty ("None / Unselected") so no hardware device is auto-assigned without user consent
+    // Default to empty ("None") so no hardware device is auto-assigned without user consent
     public string MonitorOutputDeviceId { get; set; } = string.Empty;
+
+    /// <summary>What that device is: while it's unplugged, others of its kind take its place.</summary>
+    public ListenKind? MonitorListenKind { get; set; }
+
     public string StreamOutputDeviceId { get; set; } = string.Empty;
     public string DiscordOutputDeviceId { get; set; } = string.Empty;
     public string MicRecOutputDeviceId { get; set; } = string.Empty;

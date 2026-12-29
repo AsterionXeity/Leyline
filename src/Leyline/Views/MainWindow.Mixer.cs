@@ -49,9 +49,10 @@ public sealed partial class MainWindow
         public TextBlock? Sources { get; init; }
     }
 
-    private enum ToggleKind { Hardware, Bus, Mute, Solo, Effects }
+    private enum ToggleKind { Hardware, Speakers, Bus, Mute, Solo, Effects }
 
     private static readonly Color MixerGreen = Color.FromArgb(255, 0x3D, 0xDC, 0x97);
+    private static readonly Color MixerBlue = Color.FromArgb(255, 0x3B, 0x8C, 0xFF);   // speakers
     private static readonly Color MixerRed = Color.FromArgb(255, 0xE5, 0x48, 0x4D);
     private static readonly Color MixerAmber = Color.FromArgb(255, 0xF2, 0xC1, 0x4E);
     private static readonly Color MixerMuted = Color.FromArgb(255, 0x8A, 0x8F, 0x98);
@@ -71,6 +72,12 @@ public sealed partial class MainWindow
     private ChannelStripModel? _selectedStripChannel;
     private bool _mixerSyncing;
     private TextBlock? _statusClock;
+    private TextBlock? _statusRate;
+    private string _hardwareKey = "";
+    private bool _hardwareCheckQueued;
+
+    // Per channel: the mixes a HW button that stands for two of them switched off
+    private readonly Dictionary<string, List<string>> _switchedOffTogether = new();
     private TextBlock? _statusOnline;
     private Border? _statusDot;
     private ComboBox? _outputDeviceCombo;
@@ -88,6 +95,13 @@ public sealed partial class MainWindow
             foreach (var channel in e.NewItems?.OfType<ChannelStripModel>() ?? [])
                 channel.PropertyChanged += OnChannelRenamed;
             DispatcherQueue.TryEnqueue(BuildStripMixer);
+            FlowRoutesChanged();
+            // An open app picker must not go on filling a channel that was removed or replaced
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_lassoChannel != null && !_vm.Channels.Contains(_lassoChannel))
+                    CloseLasso();
+            });
         };
         foreach (var channel in _vm.Channels)
             channel.PropertyChanged += OnChannelRenamed;
@@ -96,9 +110,17 @@ public sealed partial class MainWindow
             foreach (var mix in e.NewItems?.OfType<OutputMixBusModel>() ?? [])
                 mix.PropertyChanged += OnMixRenamed;
             DispatcherQueue.TryEnqueue(BuildStripMixer);
+            FlowRoutesChanged();
         };
         foreach (var mix in _vm.MixBuses)
             mix.PropertyChanged += OnMixRenamed;
+        // Devices plugged in or out (the list is emptied and filled again), or another one picked to listen on
+        _vm.ListenDevices.CollectionChanged += (_, _) => CheckHardwareButtons();
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.SelectedMonitorDevice))
+                CheckHardwareButtons();
+        };
         ShowMixerLayout(!_vm.Config.UseMatrixMixer);
         _vm.SavedDevicesMissing += ShowMissingDevicesPopup;
         _vm.StartDeviceWatch();
@@ -246,6 +268,7 @@ public sealed partial class MainWindow
         _strips.Clear();
         _busViews.Clear();
         StripMixerHost.Children.Clear();
+        _hardwareKey = HardwareKey();
 
         var root = new Grid { RowSpacing = 12 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -270,7 +293,8 @@ public sealed partial class MainWindow
         root.Children.Add(scroller);
 
         StripMixerHost.Children.Add(root);
-        _lassoOverlay = null;
+        if (!ReferenceEquals(_lassoOverlay?.Parent, AudioFlowView))   // open over Audio Flow: it stays
+            _lassoOverlay = null;
         SyncMixer();
     }
 
@@ -302,7 +326,7 @@ public sealed partial class MainWindow
         right.Children.Add(Caps("MASTER CLOCK", "TextMutedBrush"));
         right.Children.Add(_statusClock = Caps("", "TextPrimaryBrush"));
         right.Children.Add(Caps("·", "TextMutedBrush"));
-        right.Children.Add(Caps($"{MainViewModel.EngineSampleRateKhz} KHZ", "TextPrimaryBrush"));
+        right.Children.Add(_statusRate = Caps($"{_vm.ListeningRateKhz} KHZ", "TextPrimaryBrush"));
         right.Children.Add(Caps("·", "TextMutedBrush"));
         // The online state opens what Leyline is doing and what is still loading
         var state = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -476,7 +500,7 @@ public sealed partial class MainWindow
                 : "This channel listens to its own device");
             source.Children.Add(pill);
             sourceLabel = pill;
-            var lasso = IconButton("", $"Leyline apps onto {channel.Name}");
+            var lasso = IconButton("\uE72A", $"Send apps to {channel.Name}");
             lasso.Click += (_, _) => OpenLasso(channel);
             Grid.SetColumn(lasso, 1);
             source.Children.Add(lasso);
@@ -508,15 +532,40 @@ public sealed partial class MainWindow
         // HW: where you hear it (what you listen on, then each other listening device's mix)
         var hw = new StackPanel { Spacing = 4 };
         hw.Children.Add(SmallLabel("HW"));
-        foreach (var mix in ListeningMixes())
+        var sameDevice = _vm.MixesOnMainDevice();   // the main button stands for these too
+        foreach (var mix in ListeningMixes().Except(sameDevice))
         {
             var m = mix;
-            var button = Toggle(HardwareLabel(m), ToggleKind.Hardware);
+            var all = m == _vm.MixBuses[0] ? sameDevice.Prepend(m).ToList() : [m];
+            bool IsOn() => all.Any(x => _vm.SendFor(channel, x).IsEnabled);
+            var kind = _vm.PlaysOnSpeakers(m) ? ToggleKind.Speakers : ToggleKind.Hardware;
+            var button = Toggle(HardwareLabel(m), kind);
             ToolTipService.SetToolTip(button, $"Hear {channel.Name} on {HardwareName(m)}");
-            button.Click += (_, _) => { _vm.SetSend(channel, m, !_vm.SendFor(channel, m).IsEnabled); SyncStrip(view); };
-            view.Toggles.Add((button, () => _vm.SendFor(channel, m).IsEnabled, ToggleKind.Hardware));
+            button.Click += (_, _) =>
+            {
+                if (IsOn())
+                {
+                    var on = all.Where(x => _vm.SendFor(channel, x).IsEnabled).ToList();
+                    if (all.Count > 1)
+                        _switchedOffTogether[channel.Id] = on.Select(x => x.Id).ToList();
+                    foreach (var x in on)
+                        _vm.SetSend(channel, x, false);
+                }
+                else
+                {
+                    // One button for two mixes: what it switched off comes back, not just the main one
+                    var back = _switchedOffTogether.Remove(channel.Id, out var ids) ? all.Where(x => ids.Contains(x.Id)).ToList() : [];
+                    // Listening to another mix there, Personal isn't heard: the device's own mix is
+                    foreach (var x in back.Count > 0 ? back : _vm.ListeningMixIndex == 0 ? [m] : all)
+                        _vm.SetSend(channel, x, true);
+                }
+                SyncStrip(view);
+            };
+            view.Toggles.Add((button, IsOn, kind));
             hw.Children.Add(button);
         }
+        if (_vm.SpeakersToOffer() is { Count: > 0 } speakers)
+            hw.Children.Add(OfferSpeakersButton(channel, speakers, view));
         Grid.SetRow(hw, 3);
         grid.Children.Add(hw);
 
@@ -623,6 +672,69 @@ public sealed partial class MainWindow
             panel);
     }
 
+    /// <summary>
+    /// The speakers' button while you don't listen on them yet: the first click adds them as an output (a list to pick
+    /// from if the PC has more than one pair) and plays this channel there.
+    /// </summary>
+    private Button OfferSpeakersButton(ChannelStripModel channel, List<AudioDeviceInfo> speakers, StripView view)
+    {
+        var button = Toggle("SPEAKERS", ToggleKind.Speakers);
+        ToolTipService.SetToolTip(button, $"Hear {channel.Name} on {(speakers.Count == 1 ? speakers[0].Name : "your speakers")} too");
+        void Use(AudioDeviceInfo device)
+        {
+            _vm.AddDeviceMix(device);   // builds the strips again, with a button of its own for this device
+            if (_vm.MixBuses.FirstOrDefault(m => m.IsDeviceMix && m.OutputDeviceId == device.Id) is { } mix)
+                _vm.SetSend(channel, mix, true);
+        }
+        button.Click += (_, _) =>
+        {
+            if (speakers.Count == 1)
+            {
+                Use(speakers[0]);
+                return;
+            }
+            var menu = new MenuFlyout();
+            foreach (var device in speakers)
+            {
+                var item = new MenuFlyoutItem { Text = device.Name };
+                item.Click += (_, _) => Use(device);
+                menu.Items.Add(item);
+            }
+            menu.ShowAt(button);
+        };
+        view.Toggles.Add((button, () => false, ToggleKind.Speakers));
+        return button;
+    }
+
+    /// <summary>Builds the strips again if the HW buttons would be different now, once the change is done.</summary>
+    private void CheckHardwareButtons()
+    {
+        if (_hardwareCheckQueued)
+            return;
+        _hardwareCheckQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            _hardwareCheckQueued = false;
+            if (HardwareKey() == _hardwareKey)
+                return;
+            BuildStripMixer();
+            FlowRoutesChanged();
+        });
+    }
+
+    /// <summary>What the HW buttons were built from: which devices you listen on or could, and which are speakers.</summary>
+    private string HardwareKey() => string.Join("|", ListeningMixes().Select(m => $"{HardwareName(m)}:{_vm.PlaysOnSpeakers(m)}")
+        .Append(string.Join(",", _vm.MixesOnMainDevice().Select(m => m.Id)))
+        .Append(_vm.ListenDevicesKey())
+        .Concat(_vm.SpeakersToOffer().Select(d => d.Id)));
+
+    private void MoveDeviceMix(OutputMixBusModel mix, AudioDeviceInfo device)
+    {
+        _vm.MoveDeviceMix(mix, device);
+        CheckHardwareButtons();   // the other cards' lists leave this device out now
+    }
+
+    private Color HardwareColor(OutputMixBusModel mix) => _vm.PlaysOnSpeakers(mix) ? MixerBlue : MixerGreen;
+
     private void AddOutputMenu(FrameworkElement anchor)
     {
         var menu = new MenuFlyout();
@@ -642,6 +754,7 @@ public sealed partial class MainWindow
     /// <summary>Where you listen: the device, what you hear there (the listening mix) and its master volume.</summary>
     private Border OutputStrip()
     {
+        var accent = HardwareColor(_vm.MixBuses[0]);
         var grid = new Grid { RowSpacing = 8 };
         for (int i = 0; i < 5; i++)
             grid.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -649,32 +762,34 @@ public sealed partial class MainWindow
         var title = new TextBlock
         {
             FontSize = 13, FontWeight = FontWeights.Bold, CharacterSpacing = 40, HorizontalAlignment = HorizontalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(MixerGreen),
+            TextTrimming = TextTrimming.CharacterEllipsis, Foreground = new SolidColorBrush(accent),
             Text = MainViewModel.ShortDeviceName(_vm.SelectedMonitorDevice?.Name ?? "Output").ToUpperInvariant()
         };
         var sources = Caps("", "TextMutedBrush");
         sources.HorizontalAlignment = HorizontalAlignment.Center;
-        sources.Foreground = new SolidColorBrush(MixerGreen);
-        var icon = new FontIcon { Glyph = "", FontSize = 15, Foreground = new SolidColorBrush(MixerGreen), Margin = new Thickness(0, 2, 0, 0) };
+        sources.Foreground = new SolidColorBrush(accent);
+        var icon = new FontIcon { Glyph = "", FontSize = 15, Foreground = new SolidColorBrush(accent), Margin = new Thickness(0, 2, 0, 0) };
         grid.Children.Add(new StackPanel { Spacing = 2, Height = HeaderHeight, Children = { title, sources, icon } });
 
-        _outputDeviceCombo = new ComboBox
+        var choices = _vm.MainListenChoices;   // built again when it changes (HardwareKey)
+        var combo = _outputDeviceCombo = new FlowDeviceBox
         {
-            ItemsSource = _vm.ListenDevices, DisplayMemberPath = "Name", SelectedItem = _vm.SelectedMonitorDevice,
+            ItemsSource = choices, DisplayMemberPath = "Name", SelectedItem = choices.FirstOrDefault(d => d.Id == _vm.SelectedMonitorDevice?.Id),
             FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Stretch, Height = SourceHeight, MinHeight = 0, Padding = new Thickness(8, 2, 4, 2)
         };
-        ToolTipService.SetToolTip(_outputDeviceCombo, "Where you listen");
-        _outputDeviceCombo.SelectionChanged += (_, _) =>
+        ToolTipService.SetToolTip(combo, "Where you listen");
+        AutomationName(combo, "Where you listen");
+        combo.SelectionChanged += (_, _) =>
         {
-            if (!_mixerSyncing && _outputDeviceCombo.SelectedItem is AudioDeviceInfo picked)
+            if (!_mixerSyncing && combo == _outputDeviceCombo && combo.SelectedItem is AudioDeviceInfo picked)
             {
-                _vm.SelectedMonitorDevice = picked;
+                _vm.ListenOn(picked);
                 title.Text = MainViewModel.ShortDeviceName(picked.Name).ToUpperInvariant();
                 BuildStripMixer();   // the HW buttons carry its name
             }
         };
-        Grid.SetRow(_outputDeviceCombo, 1);
-        grid.Children.Add(_outputDeviceCombo);
+        Grid.SetRow(combo, 1);
+        grid.Children.Add(combo);
 
         var fader = new FaderMeter { Value = _vm.MonitorMasterVolume, MinHeight = 170, HorizontalAlignment = HorizontalAlignment.Center };
         AutomationName(fader, "Listening volume");
@@ -699,7 +814,7 @@ public sealed partial class MainWindow
         Grid.SetRow(mute, 3);
         grid.Children.Add(mute);
 
-        var dot = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(MixerGreen), HorizontalAlignment = HorizontalAlignment.Center };
+        var dot = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(accent), HorizontalAlignment = HorizontalAlignment.Center };
         ToolTipService.SetToolTip(dot, "You're listening here");
         Grid.SetRow(dot, 4);
         grid.Children.Add(dot);
@@ -708,7 +823,7 @@ public sealed partial class MainWindow
         return new Border
         {
             Width = 140, Padding = new Thickness(10, 10, 10, 12), CornerRadius = new CornerRadius(12),
-            Background = Brush("BgCardBrush"), BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(MixerGreen),
+            Background = Brush("BgCardBrush"), BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(accent),
             Child = grid
         };
     }
@@ -759,9 +874,11 @@ public sealed partial class MainWindow
     private Border BusCard(OutputMixBusModel mix, bool wide)
     {
         int index = _vm.MixBuses.IndexOf(mix);
-        var grid = new Grid { RowSpacing = 6 };
-        for (int i = 0; i < 4; i++)
-            grid.RowDefinitions.Add(new RowDefinition { Height = i == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+        // An output has its device list under the name, in line with the main output's
+        int row = wide ? 2 : 1;
+        var grid = new Grid { RowSpacing = wide ? 8 : 6 };
+        for (int i = 0; i < row + 3; i++)
+            grid.RowDefinitions.Add(new RowDefinition { Height = i == row ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
         var name = new TextBlock
         {
@@ -784,6 +901,29 @@ public sealed partial class MainWindow
         var glyph = new FontIcon { Glyph = mix.GlyphIcon, FontSize = 14, Foreground = Brush("TextSecondaryBrush") };
         grid.Children.Add(new StackPanel { Spacing = 3, Height = wide ? HeaderHeight : double.NaN, Children = { name, sources, glyph } });
 
+        if (wide)
+        {
+            var choices = _vm.ListenChoicesFor(mix);
+            var device = new FlowDeviceBox
+            {
+                ItemsSource = choices, DisplayMemberPath = "Name", SelectedItem = choices.FirstOrDefault(d => d.Id == mix.OutputDeviceId),
+                PlaceholderText = "Unplugged", FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = SourceHeight, MinHeight = 0, Padding = new Thickness(8, 2, 4, 2)
+            };
+            ToolTipService.SetToolTip(device, $"Where {mix.Name} plays");
+            AutomationName(device, $"Where {mix.Name} plays");
+            device.SelectionChanged += (_, _) =>
+            {
+                if (device.SelectedItem is not AudioDeviceInfo picked)
+                    return;
+                MoveDeviceMix(mix, picked);
+                if (mix.OutputDeviceId != picked.Id)   // it's in use by now
+                    device.SelectedItem = choices.FirstOrDefault(d => d.Id == mix.OutputDeviceId);
+            };
+            Grid.SetRow(device, 1);
+            grid.Children.Add(device);
+        }
+
         // Master volume: Personal and Stream have one in the engine, as do the listening devices' mixes
         bool hasMaster = index is 0 or 1 || mix.IsDeviceMix;
         var fader = new FaderMeter
@@ -799,7 +939,7 @@ public sealed partial class MainWindow
             else if (index == 1) _vm.StreamMasterVolume = (float)gain;
             else mix.MasterVolume = (float)gain;
         };
-        Grid.SetRow(fader, 1);
+        Grid.SetRow(fader, row);
         grid.Children.Add(fader);
 
         var view = new BusView
@@ -823,17 +963,18 @@ public sealed partial class MainWindow
             SyncBus(view);
         };
         view.Toggles.Add((mute, () => index switch { 0 => _vm.IsMonitorMasterMuted, 1 => _vm.IsStreamMasterMuted, _ => mix.IsMuted }, ToggleKind.Mute));
-        Grid.SetRow(mute, 2);
+        Grid.SetRow(mute, row + 1);
         grid.Children.Add(mute);
 
         // Dot: listen to this mix (on the device you listen on)
         // Like the headphones' dot: filled green while you hear this mix, an outline otherwise
         bool heard = mix.IsDeviceMix || mix.IsListeningTarget;
+        var heardColor = mix.IsDeviceMix ? HardwareColor(mix) : MixerGreen;
         var dot = new Border
         {
             Width = 12, Height = 12, CornerRadius = new CornerRadius(6), HorizontalAlignment = HorizontalAlignment.Center,
-            Background = heard ? new SolidColorBrush(MixerGreen) : new SolidColorBrush(Colors.Transparent),
-            BorderBrush = heard ? new SolidColorBrush(MixerGreen) : new SolidColorBrush(MixerButtonBorder),
+            Background = heard ? new SolidColorBrush(heardColor) : new SolidColorBrush(Colors.Transparent),
+            BorderBrush = heard ? new SolidColorBrush(heardColor) : new SolidColorBrush(MixerButtonBorder),
             BorderThickness = new Thickness(1.5)
         };
         if (mix.IsDeviceMix)
@@ -845,13 +986,13 @@ public sealed partial class MainWindow
         }
         else
             ToolTipService.SetToolTip(dot, "This bus can't be listened to yet");
-        Grid.SetRow(dot, 3);
+        Grid.SetRow(dot, row + 2);
         grid.Children.Add(dot);
 
         _busViews.Add(view);
         return new Border
         {
-            Width = wide ? 140 : 124, Padding = new Thickness(8, 10, 8, 10), CornerRadius = new CornerRadius(12),
+            Width = wide ? 140 : 124, Padding = wide ? new Thickness(10, 10, 10, 12) : new Thickness(8, 10, 8, 10), CornerRadius = new CornerRadius(12),
             Background = Brush("BgCardBrush"), BorderThickness = new Thickness(1.5),
             BorderBrush = mix.IsListeningTarget ? Brush("AccentPrimaryBrush") : new SolidColorBrush(Colors.Transparent),
             Child = grid
@@ -901,6 +1042,8 @@ public sealed partial class MainWindow
             foreach (var bus in _busViews)
                 SyncBus(bus);
 
+            if (_statusRate != null)
+                _statusRate.Text = $"{_vm.ListeningRateKhz} KHZ";
             if (_statusClock != null)
                 _statusClock.Text = (_vm.SelectedMonitorDevice is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "NO DEVICE").ToUpperInvariant();
             if (_statusOnline != null && _statusDot != null)
@@ -913,8 +1056,11 @@ public sealed partial class MainWindow
                 _statusDot.Background = new SolidColorBrush(color);
                 ToolTipService.SetToolTip(_statusOnline, _vm.DriverStatusText);
             }
-            if (_outputDeviceCombo != null && !_outputDeviceCombo.IsDropDownOpen && _outputDeviceCombo.SelectedItem != _vm.SelectedMonitorDevice)
-                _outputDeviceCombo.SelectedItem = _vm.SelectedMonitorDevice;
+            if (_outputDeviceCombo is { IsDropDownOpen: false, ItemsSource: List<AudioDeviceInfo> choices } &&
+                choices.FirstOrDefault(d => d.Id == _vm.SelectedMonitorDevice?.Id) is { } current && _outputDeviceCombo.SelectedItem != current)
+                _outputDeviceCombo.SelectedItem = current;
+            if (checkSetup)
+                CheckHardwareButtons();
         }
         finally
         {
@@ -992,7 +1138,7 @@ public sealed partial class MainWindow
 
             var title = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextPrimaryBrush") };
             var header = new Grid { Padding = new Thickness(22, 18, 16, 14) };
-            header.Children.Add(new StackPanel { Spacing = 4, Children = { Caps("LEYLINE APPS ONTO", "TextMutedBrush"), title } });
+            header.Children.Add(new StackPanel { Spacing = 4, Children = { Caps("SEND APPS TO", "TextMutedBrush"), title } });
             close.HorizontalAlignment = HorizontalAlignment.Right;
             close.VerticalAlignment = VerticalAlignment.Top;
             header.Children.Add(close);
@@ -1026,8 +1172,14 @@ public sealed partial class MainWindow
             _lassoOverlay = new Grid { Background = Brush("ModalOverlayBrush") ?? new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), Children = { panel } };
             // A press on the backdrop itself (not the card in front of it) closes the lasso
             _lassoOverlay.PointerPressed += (s, e) => { if (ReferenceEquals(e.OriginalSource, _lassoOverlay)) CloseLasso(); };
-            ((Grid)StripMixerHost.Children[0]).Children.Add(_lassoOverlay);
             Grid.SetRowSpan(_lassoOverlay, 2);
+        }
+        // It covers the page it was opened from: Audio Flow or the mixer
+        var page = AudioFlowView.Visibility == Visibility.Visible ? AudioFlowView : (Grid)StripMixerHost.Children[0];
+        if (!ReferenceEquals(_lassoOverlay.Parent, page))
+        {
+            (_lassoOverlay.Parent as Panel)?.Children.Remove(_lassoOverlay);
+            page.Children.Add(_lassoOverlay);
         }
 
         var titleBlock = (TextBlock)((Border)_lassoOverlay.Children[0]).Tag;
@@ -1117,12 +1269,12 @@ public sealed partial class MainWindow
         var lasso = new Button
         {
             Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(8),
-            Content = new FontIcon { Glyph = here ? "" : "", FontSize = 14 },
+            Content = new FontIcon { Glyph = here ? "" : "\uE72A", FontSize = 14 },
             Background = here ? Brush("AccentPrimaryBrush") : Brush("BgPillBrush"),
-            Foreground = here ? new SolidColorBrush(MixerDarkText) : Brush("TextSecondaryBrush"),
+            Foreground = Brush(here ? "AccentTextOnPrimary" : "TextSecondaryBrush"),
             BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(MixerButtonBorder)
         };
-        ToolTipService.SetToolTip(lasso, here ? $"Take {name} off {channel.Name}" : $"Leyline {name} onto {channel.Name}");
+        ToolTipService.SetToolTip(lasso, here ? $"Take {name} off {channel.Name}" : $"Send {name} to {channel.Name}");
         AutomationName(lasso, here ? $"Remove {name}" : $"Add {name}");
         lasso.Click += (_, _) =>
         {
@@ -1478,7 +1630,7 @@ public sealed partial class MainWindow
             body.Children.Add(SmallLabel("LISTENING"));
             var listen = _vm.SelectedMonitorDevice;
             body.Children.Add(StatusRow(listen is { IsNone: false } d ? MainViewModel.ShortDeviceName(d.Name) : "No device",
-                $"{MainViewModel.EngineSampleRateKhz} kHz", listen is { IsNone: false } ? "Playing" : "Pick one", listen is { IsNone: false } ? MixerGreen : MixerAmber));
+                $"{_vm.ListeningRateKhz} kHz", listen is { IsNone: false } ? "Playing" : "Pick one", listen is { IsNone: false } ? MixerGreen : MixerAmber));
 
             // Latest events
             var recent = host.Recent.TakeLast(6).Reverse().ToList();
@@ -1722,6 +1874,7 @@ public sealed partial class MainWindow
         Color? fill = !on ? null : kind switch
         {
             ToggleKind.Hardware => MixerGreen,
+            ToggleKind.Speakers => MixerBlue,
             ToggleKind.Mute => MixerRed,
             ToggleKind.Solo => MixerAmber,
             _ => null
@@ -1730,7 +1883,7 @@ public sealed partial class MainWindow
         {
             button.Background = Brush("AccentPrimaryBrush");
             button.BorderBrush = Brush("AccentPrimaryBrush");
-            SetToggleText(button, Solid(MixerDarkText));
+            SetToggleText(button, Brush("AccentTextOnPrimary"));
         }
         else if (fill is { } color)
         {

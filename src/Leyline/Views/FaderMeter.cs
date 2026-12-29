@@ -66,6 +66,8 @@ public sealed class FaderMeter : Grid
     private static readonly SolidColorBrush ClipOffBrush = new(Color.FromArgb(255, 0x3A, 0x22, 0x24));
     private int _shownReadout = int.MinValue;
     private Brush? _shownReadoutBrush;
+    private readonly Brush _readoutBrush = Leyline.Services.ThemeService.CurrentIsLightMode
+        ? Leyline.Services.ThemeService.Brush("TextPrimaryBrush") ?? WhiteBrush : WhiteBrush;
     private DateTime _clipAt = DateTime.MinValue;
     private bool _clipShown;
     private bool _pointerOver;
@@ -121,7 +123,7 @@ public sealed class FaderMeter : Grid
             _canvas.Children.Add(text);
         }
 
-        if (Application.Current.Resources.TryGetValue("TextMutedBrush", out var muted) && muted is Brush mutedBrush)
+        if (Leyline.Services.ThemeService.Brush("TextMutedBrush") is { } mutedBrush)
         {
             _valueText.Foreground = mutedBrush;
             foreach (var (_, text) in _marks)
@@ -368,7 +370,7 @@ public sealed class FaderMeter : Grid
                 _readoutMove.Y = Math.Round(Y(peakDb) - 7);
                 _shownReadout = rounded;
             }
-            var brush = peakDb >= -0.05 ? ClipBrush : peakDb > -6 ? HotBrush : WhiteBrush;
+            var brush = peakDb >= -0.05 ? ClipBrush : peakDb > -6 ? HotBrush : _readoutBrush;
             if (!ReferenceEquals(brush, _shownReadoutBrush))
             {
                 _readout.Foreground = brush;

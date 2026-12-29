@@ -74,7 +74,6 @@ public sealed class VstPluginInfo : ObservableObject
             {
                 OnPropertyChanged(nameof(IsUsable));
                 OnPropertyChanged(nameof(StatusLabel));
-                OnPropertyChanged(nameof(OverrideButtonText));
             }
         }
     }
@@ -96,9 +95,6 @@ public sealed class VstPluginInfo : ObservableObject
         VstPluginStatus.VirtualInstrument => IsUserAllowedOverride ? "Virtual Instrument (Allowed by User)" : "Blocked (Virtual Instrument)",
         _ => "Audio Plugin"
     };
-
-    [JsonIgnore]
-    public string OverrideButtonText => IsUserAllowedOverride ? "Block again" : "Allow & Use Anyway";
 
     public override string ToString() => Status == VstPluginStatus.ScannedOk
         ? $"[{Format}] {Name}"

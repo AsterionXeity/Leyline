@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Leyline.Audio;
 using Leyline.Models;
 using Leyline.Services;
@@ -55,15 +56,113 @@ public sealed partial class MainViewModel
 
     /// <summary>Listening devices that don't play a mix yet (not the main one, not Leyline's own).</summary>
     public List<AudioDeviceInfo> UnusedListenDevices() => ListenDevices
-        .Where(d => d.Id != SelectedMonitorDevice?.Id && !MixBuses.Any(m => m.IsDeviceMix && m.OutputDeviceId == d.Id))
+        .Where(d => d.Id != SelectedMonitorDevice?.Id && !PlaysPersonalMixToo(d.Id) && !MixBuses.Any(m => m.IsDeviceMix && m.OutputDeviceId == d.Id))
         .ToList();
+
+    // Chosen in the Personal mix's settings ("Also play this mix on"): every channel you hear already plays there
+    private bool PlaysPersonalMixToo(string deviceId) =>
+        MixBuses.Count > 0 && MixBuses[0].ExtraOutputDeviceIds.Contains(deviceId, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Other listening devices' mixes on the device you listen on right now: one button stands for both.</summary>
+    public List<OutputMixBusModel> MixesOnMainDevice() => SelectedMonitorDevice is { IsNone: false } main
+        ? MixBuses.Where(m => m.IsDeviceMix && m.OutputDeviceId.Equals(main.Id, StringComparison.OrdinalIgnoreCase)).ToList()
+        : [];
+
+    /// <summary>The device a listening mix (Personal, or another device's) plays on; null while it's unplugged.</summary>
+    public AudioDeviceInfo? ListenDeviceOf(OutputMixBusModel mix) => mix.IsDeviceMix
+        ? ListenDevices.FirstOrDefault(d => d.Id == mix.OutputDeviceId)
+        : SelectedMonitorDevice;
+
+    private ListenKind ListenKindOf(OutputMixBusModel mix) =>
+        ListenDeviceOf(mix)?.ListenKind ?? mix.ListenKind ?? AudioEngine.ListenKindOf(mix.Name);
+
+    /// <summary>Whether a listening mix plays on speakers.</summary>
+    public bool PlaysOnSpeakers(OutputMixBusModel mix) => ListenKindOf(mix) == ListenKind.Speakers;
+
+    /// <summary>
+    /// The devices to pick from where you listen: only headphones for headphones and only speakers for speakers.
+    /// Anything else (a monitor, a digital output) is added as a place of its own. While your device is unplugged,
+    /// or gone for good, every device is listed. A new list each time: replacing it can't move the selection.
+    /// </summary>
+    public List<AudioDeviceInfo> MainListenChoices { get; private set; } = [];
+
+    private void RefreshMainListenChoices()
+    {
+        var kind = Config.MonitorListenKind ?? SelectedMonitorDevice?.ListenKind ?? ListenKind.Other;
+        bool missing = !ListenDevices.Any(d => d.Id == Config.MonitorOutputDeviceId);
+        MainListenChoices = ListenDevices.Where(d => missing || d.ListenKind == kind).ToList();
+        OnPropertyChanged(nameof(MainListenChoices));
+    }
+
+    /// <summary>Listens on a device from one of the lists (which can hold an older look-up of it).</summary>
+    public void ListenOn(AudioDeviceInfo picked)
+    {
+        if (ListenDevices.FirstOrDefault(d => d.Id == picked.Id) is not { } device)
+            return;
+        SelectedMonitorDevice = device;
+        if (Config.MonitorOutputDeviceId == device.Id)
+            return;
+        // It only stood in for an unplugged device, and now it was chosen. Not in the property: a bound list can write
+        // its selection back without anyone choosing, which would forget the unplugged one.
+        Config.MonitorOutputDeviceId = device.Id;
+        Config.MonitorListenKind = device.ListenKind;
+        RefreshMainListenChoices();
+        OnPropertyChanged(nameof(SelectedMonitorDevice));
+        SaveConfig();
+    }
+
+    // Remembers what each listening device is while it's plugged in
+    private void RememberListenKinds()
+    {
+        foreach (var mix in MixBuses.Where(m => m.IsDeviceMix))
+            mix.ListenKind = ListenDeviceOf(mix)?.ListenKind ?? mix.ListenKind;
+    }
+
+    /// <summary>The devices another listening device's mix can move to: the same kind, and not in use already.</summary>
+    public List<AudioDeviceInfo> ListenChoicesFor(OutputMixBusModel mix)
+    {
+        var kind = ListenKindOf(mix);
+        var unused = UnusedListenDevices();
+        return ListenDevices.Where(d => d.Id == mix.OutputDeviceId || (d.ListenKind == kind && unused.Contains(d))).ToList();
+    }
+
+    /// <summary>Plays another listening device's mix on a different device; the channels keep their sends to it.</summary>
+    public void MoveDeviceMix(OutputMixBusModel mix, AudioDeviceInfo device)
+    {
+        if (!mix.IsDeviceMix || mix.OutputDeviceId == device.Id || !UnusedListenDevices().Any(d => d.Id == device.Id))
+            return;
+        // A name you gave it stays
+        if (ListenDeviceOf(mix) is { } old && mix.Name == ShortDeviceName(old.Name))
+            mix.Name = ShortDeviceName(device.Name);
+        mix.OutputDeviceId = device.Id;
+        mix.ListenKind = device.ListenKind;
+        ApplyDeviceMixes();
+        SaveConfig();
+        StatusBannerText = $"{mix.Name} now plays on {device.Name}.";
+    }
+
+    /// <summary>Changes when the lists of listening devices do: what is plugged in, its kind and what is in use.</summary>
+    public string ListenDevicesKey() => string.Join("|", ListenDevices.Select(d => $"{d.Id}:{d.Name}:{d.ListenKind}")
+        .Concat(MixBuses.Where(m => m.IsDeviceMix).Select(m => m.OutputDeviceId))
+        .Concat(MixBuses.Take(1).SelectMany(m => m.ExtraOutputDeviceIds))
+        .Concat(MainListenChoices.Select(d => d.Id))
+        .Append(SelectedMonitorDevice?.Id ?? string.Empty));
+
+    /// <summary>
+    /// This PC's speakers, while you don't listen on any yet: each channel then has a button to play there. Virtual
+    /// ones (Steam Streaming Speakers) aren't speakers you can hear.
+    /// </summary>
+    public List<AudioDeviceInfo> SpeakersToOffer() =>
+        MixBuses.Any(m => m.IsDeviceMix && PlaysOnSpeakers(m)) || SelectedMonitorDevice is { IsSpeakers: true, IsVirtual: false }
+            ? []
+            : UnusedListenDevices().Where(d => d.IsSpeakers && !d.IsVirtual).ToList();
 
     /// <summary>Another place to listen: a mix of its own that plays on that device.</summary>
     public void AddDeviceMix(AudioDeviceInfo device)
     {
         if (MixBuses.Any(m => m.IsDeviceMix && m.OutputDeviceId == device.Id))
             return;
-        var mix = new OutputMixBusModel { Name = ShortDeviceName(device.Name), Icon = "", IsDeviceMix = true, OutputDeviceId = device.Id };
+        var mix = new OutputMixBusModel { Name = ShortDeviceName(device.Name), Icon = "", IsDeviceMix = true, OutputDeviceId = device.Id, ListenKind = device.ListenKind };
         Config.MixBuses.Add(mix);
         MixBuses.Add(mix);
         ApplyDeviceMixes();
@@ -208,6 +307,21 @@ public sealed partial class MainViewModel
     /// </summary>
     public KnownAppInfo AppInfo(string processName, uint processId) => KnownApp(processName, processId);
 
+    /// <summary>
+    /// The same, with the slow part (the first look through the installed apps, and reading the running program) on a
+    /// pool thread. Call it from the UI thread: what was learned is remembered there.
+    /// </summary>
+    public async Task<KnownAppInfo> AppInfoAsync(string processName, uint processId)
+    {
+        string name = processName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim();
+        var seen = await Task.Run(() =>
+        {
+            InstalledApps.All();
+            return processId != 0 ? AppCatalog.Describe(processId, name) : null;
+        });
+        return KnownApp(processName, processId, seen);
+    }
+
     /// <summary>Installed apps Leyline knows (Steam / Epic games, voice, music and browser programs, apps seen before).</summary>
     public List<KnownAppInfo> KnownInstalledApps() =>
         Config.KnownApps.Values.Where(IsInstalled)
@@ -324,7 +438,4 @@ public sealed partial class MainViewModel
         RefreshWindowsDefaults(now: true);   // the setup chip and guide see the new default within a moment
         return done;
     }
-
-    /// <summary>The engine's sample rate in kHz, for the status bar.</summary>
-    public static int EngineSampleRateKhz => AudioEngine.SampleRate / 1000;
 }

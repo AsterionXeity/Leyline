@@ -113,6 +113,10 @@ public static class EndpointNames
         }
     }
 
+    /// <summary>Windows' audio policy object; release it with Marshal.ReleaseComObject.</summary>
+    internal static IPolicyConfig OpenPolicy() =>
+        (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
+
     static bool SetEndpointName(string endpointId, string name)
     {
         var policy = (IPolicyConfig)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9"))!)!;
@@ -136,14 +140,14 @@ public static class EndpointNames
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PropKey
+    internal struct PropKey
     {
         public Guid FormatId;
         public int PropertyId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    struct PropVariant
+    internal struct PropVariant
     {
         public ushort VarType;
         public ushort Reserved1, Reserved2, Reserved3;
@@ -153,12 +157,12 @@ public static class EndpointNames
 
     // Undocumented but stable since Windows 7 (used by the Sound control panel)
     [ComImport, Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IPolicyConfig
+    internal interface IPolicyConfig
     {
         int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string id, out IntPtr format);
-        int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int defaultFormat, out IntPtr format);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, int defaultFormat, out IntPtr format);
         int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id);
-        int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr endpointFormat, IntPtr mixFormat);
         int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, int defaultPeriod, out long period, out long minimumPeriod);
         int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string id, ref long period);
         int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr mode);

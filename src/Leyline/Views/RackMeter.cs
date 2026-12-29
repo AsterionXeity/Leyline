@@ -1,9 +1,8 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.UI;
+using Leyline.Services;
 
 namespace Leyline.Views;
 
@@ -15,18 +14,13 @@ public sealed class RackMeter : Grid
 {
     private static readonly float[] Marks = [0f, -3f, -6f, -12f, -20f, -30f, -40f, -50f, -60f];
 
-    private static readonly SolidColorBrush Green = new(Color.FromArgb(255, 0x3D, 0xDC, 0x97));
-    private static readonly SolidColorBrush Amber = new(Color.FromArgb(255, 0xF5, 0xB5, 0x44));
-    private static readonly SolidColorBrush Red = new(Color.FromArgb(255, 0xFF, 0x5C, 0x5C));
-    private static readonly SolidColorBrush Track = new(Color.FromArgb(255, 0x17, 0x17, 0x1A));
-    private static readonly SolidColorBrush TrackBorder = new(Color.FromArgb(255, 0x26, 0x26, 0x2B));
-    private static readonly SolidColorBrush Muted = new(Color.FromArgb(255, 0x6E, 0x6E, 0x76));
-
+    private Brush? _green, _amber, _red;
     private readonly Canvas _scale = new() { Width = 26 };
     private readonly Border _trackL, _trackR;
-    private readonly Rectangle _fillL = new() { Fill = Green, VerticalAlignment = VerticalAlignment.Bottom, RadiusX = 1, RadiusY = 1 };
-    private readonly Rectangle _fillR = new() { Fill = Green, VerticalAlignment = VerticalAlignment.Bottom, RadiusX = 1, RadiusY = 1 };
+    private readonly Rectangle _fillL = new() { VerticalAlignment = VerticalAlignment.Bottom, RadiusX = 1, RadiusY = 1 };
+    private readonly Rectangle _fillR = new() { VerticalAlignment = VerticalAlignment.Bottom, RadiusX = 1, RadiusY = 1 };
     private readonly TextBlock[] _markText;
+    private readonly TextBlock _nameL = Label("L", 1), _nameR = Label("R", 3);
     private float _shownL, _shownR;
 
     public RackMeter()
@@ -46,8 +40,8 @@ public sealed class RackMeter : Grid
         Children.Add(_scale);
         Children.Add(_trackL);
         Children.Add(_trackR);
-        Children.Add(Label("L", 1));
-        Children.Add(Label("R", 3));
+        Children.Add(_nameL);
+        Children.Add(_nameR);
 
         _markText = new TextBlock[Marks.Length];
         for (int i = 0; i < Marks.Length; i++)
@@ -57,12 +51,29 @@ public sealed class RackMeter : Grid
                 Text = Marks[i] == 0f ? "0" : Marks[i].ToString("0"),
                 FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                 FontSize = 9,
-                Foreground = Muted,
             };
             _scale.Children.Add(_markText[i]);
         }
 
+        ApplyTheme();
         SizeChanged += (_, _) => Relayout();
+    }
+
+    /// <summary>Takes the colours of Leyline's current theme.</summary>
+    public void ApplyTheme()
+    {
+        _green = ThemeService.Brush("RackGreenBrush");
+        _amber = ThemeService.Brush("RackAmberBrush");
+        _red = ThemeService.Brush("RackRedBrush");
+        foreach (var track in new[] { _trackL, _trackR })
+        {
+            track.Background = ThemeService.Brush("RackCardBrush");
+            track.BorderBrush = ThemeService.Brush("RackCardBorderBrush");
+        }
+        foreach (var mark in _markText)
+            mark.Foreground = ThemeService.Brush("RackFaintBrush");
+        _nameL.Foreground = _nameR.Foreground = ThemeService.Brush("RackLabelBrush");
+        Update();
     }
 
     private static Border MakeTrack(Rectangle fill)
@@ -71,8 +82,6 @@ public sealed class RackMeter : Grid
         g.Children.Add(fill);
         return new Border
         {
-            Background = Track,
-            BorderBrush = TrackBorder,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(3),
             Padding = new Thickness(1),
@@ -88,7 +97,6 @@ public sealed class RackMeter : Grid
             FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             FontSize = 10,
             FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-            Foreground = new SolidColorBrush(Color.FromArgb(255, 0xC8, 0xC8, 0xCE)),
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0),
         };
@@ -114,7 +122,7 @@ public sealed class RackMeter : Grid
         for (int i = 0; i < Marks.Length; i++)
         {
             double y = 2 + inner * (1 - Fraction(Marks[i])) - 6;
-            Canvas.SetTop(_markText[i], Math.Clamp(y, -2, h - 10));
+            Canvas.SetTop(_markText[i], Math.Clamp(y, -2, Math.Max(-2, h - 10)));
             Canvas.SetLeft(_markText[i], 0);
         }
         Update();
@@ -134,11 +142,11 @@ public sealed class RackMeter : Grid
         Fill(_fillR, _trackR, _shownR);
     }
 
-    private static void Fill(Rectangle fill, Border track, float peak)
+    private void Fill(Rectangle fill, Border track, float peak)
     {
         double inner = Math.Max(0, track.ActualHeight - 4);
         float db = peak > 1e-6f ? 20f * MathF.Log10(peak) : -120f;
         fill.Height = inner * Fraction(db);
-        fill.Fill = db > -1f ? Red : db > -6f ? Amber : Green;
+        fill.Fill = db > -1f ? _red : db > -6f ? _amber : _green;
     }
 }

@@ -141,17 +141,6 @@
 
                     <!-- Top Navigation Groups -->
                     <StackPanel Grid.Row="0" Margin="0,10,0,6">
-                        <TextBlock Text="Leyline devices" FontSize="11.5" FontWeight="SemiBold"
-                                   Foreground="{ThemeResource TextMutedBrush}" Margin="18,0,16,6"/>
-                        <Button Style="{StaticResource NavItemBtn}" Click="OpenDriverSettings_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <FontIcon Glyph="&#xE946;" FontSize="13.5" Foreground="{ThemeResource TextSecondaryBrush}"/>
-                                <TextBlock Text="Connect a device" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Border Height="1" Background="{ThemeResource BorderSubtleBrush}" Margin="12,12"/>
-
                         <TextBlock Text="Mixes &amp; effects" FontSize="11.5" FontWeight="SemiBold"
                                    Foreground="{ThemeResource TextMutedBrush}" Margin="18,0,16,6"/>
 
@@ -166,6 +155,14 @@
                             <StackPanel Orientation="Horizontal" Spacing="12">
                                 <FontIcon Glyph="&#xEC27;" FontSize="13.5"/>
                                 <TextBlock Text="Audio Flow" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="NavEffectsBtn" Style="{StaticResource NavItemBtn}" Click="NavEffects_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Path Data="M0,4.5 h1.4 v3 h-1.4 Z M2.2,3 h1.4 v6 h-1.4 Z M4.4,1 h1.4 v10 h-1.4 Z M6.6,2.5 h1.4 v7 h-1.4 Z M8.8,0 h1.4 v12 h-1.4 Z M11,3 h1.4 v6 h-1.4 Z"
+                                      Fill="{ThemeResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="Effects" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -238,7 +235,7 @@
                             <Border Background="{ThemeResource BgPillBrush}" CornerRadius="6" Padding="10,2" Height="36">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <TextBlock Text="on" FontSize="12" Foreground="{ThemeResource TextMutedBrush}" VerticalAlignment="Center"/>
-                                    <ComboBox ItemsSource="{Binding ListenDevices}"
+                                    <ComboBox ItemsSource="{Binding MainListenChoices}"
                                               SelectedItem="{Binding SelectedMonitorDevice, Mode=TwoWay}"
                                               DisplayMemberPath="Name"
                                               Background="Transparent" BorderThickness="0"
@@ -848,7 +845,7 @@
                 </Grid>
 
                 <!-- ****************************************************************** -->
-                <!-- VIEW 1: AUDIO FLOW (PROGRAM -> CHANNEL -> MIX DIAGRAM)             -->
+                <!-- VIEW 1: AUDIO FLOW (CHANNELS WIRED TO WHERE THEY GO)               -->
                 <!-- ****************************************************************** -->
                 <Grid x:Name="AudioFlowView" Visibility="Collapsed" Margin="24,14,18,12">
                     <Grid.RowDefinitions>
@@ -864,7 +861,7 @@
 
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="Audio Flow" FontSize="24" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                            <TextBlock Text="Visualizes and routes running programs to Leyline channels, virtual buses, and output mixes"
+                            <TextBlock Text="Where each channel goes. Use its buttons, drag from its dot to connect, or click a line to disconnect."
                                        FontSize="12" Foreground="{ThemeResource TextMutedBrush}" Margin="0,4,0,0"/>
                         </StackPanel>
 
@@ -872,141 +869,21 @@
                             <Button Content="{Binding DriverActionText}" Style="{StaticResource MatPrimaryBtn}"
                                     Command="{Binding ProvisionDriverCommand}"
                                     Visibility="{Binding DriverNeedsAttention, Converter={StaticResource BoolToVis}}"/>
-                            <Button Content="Refresh Audio Flow" Style="{StaticResource MatBtn}" Command="{Binding RefreshAppsCommand}"/>
+                            <Button Content="Refresh apps" Style="{StaticResource MatBtn}" Command="{Binding RefreshAppsCommand}"/>
                         </StackPanel>
                     </Grid>
 
-                    <Grid Grid.Row="1">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="1.2*"/>
-                            <ColumnDefinition Width="28"/>
-                            <ColumnDefinition Width="1.2*"/>
-                            <ColumnDefinition Width="28"/>
-                            <ColumnDefinition Width="0.95*"/>
-                        </Grid.ColumnDefinitions>
-
-                        <!-- FLOW COL 1: ACTIVE APPLICATIONS -->
-                        <Border Grid.Column="0" Background="{ThemeResource BgModalBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="*"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="1. ACTIVE APPLICATIONS" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,0,0,12"/>
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding ActiveAppSessions}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
-                                                    <StackPanel>
-                                                        <Grid Margin="0,0,0,6">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13"
-                                                                       Foreground="{ThemeResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
-                                                            <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="6,1">
-                                                                <TextBlock Text="{Binding ProcessIdBadgeText}" FontSize="10" Foreground="{ThemeResource TextMutedBrush}"/>
-                                                            </Border>
-                                                        </Grid>
-
-                                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding PeakLevelDouble, Mode=OneWay}" Height="4" Margin="0,0,0,8"
-                                                                     Background="{ThemeResource SliderTrackBrush}" Foreground="{ThemeResource MeterGreenBrush}"/>
-
-                                                        <Grid ColumnSpacing="6">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <ComboBox Grid.Column="0" Loaded="FlowAppChannelCombo_Loaded" DisplayMemberPath="Name" HorizontalAlignment="Stretch"/>
-                                                            <Button Grid.Column="1" Content="Assign →" Tag="{Binding}" Style="{StaticResource MatPrimaryBtn}" Padding="10,5" FontSize="11.5"
-                                                                    Click="AssignAppToChannelFromFlow_Click"/>
-                                                        </Grid>
-                                                    </StackPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Grid>
-                        </Border>
-
-                        <TextBlock Grid.Column="1" Text="➔" FontSize="16" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-
-                        <!-- FLOW COL 2: LEYLINE CHANNELS -->
-                        <Border Grid.Column="2" Background="{ThemeResource BgModalBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="*"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="2. LEYLINE CHANNELS" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,0,0,12"/>
-                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding Channels}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8"
-                                                        Tag="{Binding}" PointerReleased="OpenChannelConfig_PointerReleased">
-                                                    <StackPanel>
-                                                        <Grid Margin="0,0,0,6">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                                <ColumnDefinition Width="*"/>
-                                                                <ColumnDefinition Width="Auto"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <Border Grid.Column="0" Width="28" Height="28" Background="{Binding AccentHex, Converter={StaticResource HexToBrush}}" CornerRadius="6" Margin="0,0,10,0">
-                                                                <FontIcon Glyph="{Binding GlyphIcon}" FontSize="13" Foreground="{Binding IconForegroundHex, Converter={StaticResource HexToBrush}}"/>
-                                                            </Border>
-                                                            <TextBlock Grid.Column="1" Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                            <Border Grid.Column="2" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="7,2" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding SourceTypeBadge}" FontSize="9.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                            </Border>
-                                                        </Grid>
-
-                                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding PeakLeftDouble, Mode=OneWay}" Height="4" Margin="0,0,0,6"
-                                                                     Background="{ThemeResource SliderTrackBrush}" Foreground="{ThemeResource MeterGreenBrush}"/>
-
-                                                        <TextBlock Text="{Binding RoutedAppsSummary}" FontSize="11.5" Foreground="{ThemeResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-                                                    </StackPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Grid>
-                        </Border>
-
-                        <TextBlock Grid.Column="3" Text="➔" FontSize="16" Foreground="{ThemeResource AccentPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-
-                        <!-- FLOW COL 3: OUTPUT MIXES -->
-                        <Border Grid.Column="4" Background="{ThemeResource BgModalBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="16">
-                            <StackPanel>
-                                <TextBlock Text="3. OUTPUT MIXES" FontSize="11.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}" Margin="0,0,0,12"/>
-
-                                <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="14" Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <TextBlock Text="Monitoring Output" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                        <ComboBox ItemsSource="{Binding ListenDevices}" SelectedItem="{Binding SelectedMonitorDevice, Mode=TwoWay}"
-                                                  DisplayMemberPath="Name" HorizontalAlignment="Stretch" Margin="0,0,0,8"/>
-                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding MonitorMasterPeakLDouble, Mode=OneWay}" Height="4"
-                                                     Background="{ThemeResource SliderTrackBrush}" Foreground="{ThemeResource MeterGreenBrush}"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="14">
-                                    <StackPanel>
-                                        <TextBlock Text="Stream Mix Output" FontWeight="SemiBold" FontSize="13" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,6"/>
-                                        <ComboBox ItemsSource="{Binding RenderDevicesWithNone}" SelectedItem="{Binding SelectedStreamDevice, Mode=TwoWay}"
-                                                  DisplayMemberPath="Name" HorizontalAlignment="Stretch" Margin="0,0,0,8"/>
-                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding StreamMasterPeakLDouble, Mode=OneWay}" Height="4"
-                                                     Background="{ThemeResource SliderTrackBrush}" Foreground="{ThemeResource MeterGreenBrush}"/>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                    </Grid>
+                    <!-- The wiring diagram: channels, the lines and the places they go (MainWindow.Flow.cs) -->
+                    <ScrollViewer x:Name="FlowScroller" Grid.Row="1" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto" SizeChanged="FlowScroller_SizeChanged">
+                        <Grid x:Name="FlowHost" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                    </ScrollViewer>
                 </Grid>
+
+                <!-- ****************************************************************** -->
+                <!-- VIEW 2: EFFECTS (THE RACK AND THE PLUGIN LISTS)                    -->
+                <!-- ****************************************************************** -->
+                <views:FxRackView x:Name="FxRack" Visibility="Collapsed"/>
 
             </Grid>
         </Grid>
@@ -1233,7 +1110,7 @@
                                                   DisplayMemberPath="Name"
                                                   HorizontalAlignment="Stretch"
                                                   SelectionChanged="ModalDeviceCombo_SelectionChanged"/>
-                                        <TextBlock Text="Select 'None (Unselected)' to completely disconnect this input channel."
+                                        <TextBlock Text="Select 'None' to completely disconnect this input channel."
                                                    FontSize="11" Foreground="{ThemeResource TextMutedBrush}" Margin="0,6,0,0"/>
                                     </StackPanel>
 
@@ -1578,7 +1455,7 @@
                                     <TextBlock Text="Audio devices"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="SetTabEffectsBtn" Style="{StaticResource NavItemActiveBtn}" Click="SetTabEffects_Click">
+                            <Button Style="{StaticResource NavItemBtn}" Click="SetTabEffects_Click" ToolTipService.ToolTip="Opens your plugins on the Effects page">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <FontIcon Glyph="&#xE9E9;" FontSize="13.5"/>
                                     <TextBlock Text="Effects"/>
@@ -1594,7 +1471,7 @@
 
                         <Grid Grid.Column="1" Margin="8,8,0,8">
                             <!-- SETTINGS TAB 0: GENERAL -->
-                            <StackPanel x:Name="SettingsGeneralPanel" Visibility="Collapsed">
+                            <StackPanel x:Name="SettingsGeneralPanel">
                                 <TextBlock Text="General &amp; Theme" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,16"/>
 
                                 <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="18" Margin="0,0,0,14">
@@ -1643,6 +1520,14 @@
                             <!-- SETTINGS TAB 1: AUDIO DEVICES & STANDALONE LEYLINE DRIVER -->
                             <ScrollViewer x:Name="SettingsDevicesPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
+                                    <TextBlock Text="Playback device" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="How many samples a second (kHz) your playback device runs at. Every app that plays on it uses this, and your sound stops for a moment when you change it. Leyline mixes at 48 kHz, and Windows converts the sound if your device runs at another rate."
+                                               FontSize="12.5" Foreground="{ThemeResource TextMutedBrush}" Margin="0,0,0,14" TextWrapping="Wrap"/>
+                                    <Border Background="{ThemeResource BgCardBrush}" CornerRadius="8" Padding="18,14" Margin="0,0,0,22">
+                                        <!-- One row for each device you listen on (MainWindow.SampleRate.cs) -->
+                                        <StackPanel x:Name="PlaybackRateHost" Spacing="12"/>
+                                    </Border>
+
                                     <TextBlock Text="Leyline Virtual Audio" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,8"/>
                                     <TextBlock Text="Leyline's virtual sound card: one device per channel (System, Game, Browser, Music, Voice Chat) plus Stream Mix and Microphone. It runs on usbip-win2, whose Microsoft-signed driver needs no test signing, and exists while Leyline runs."
                                                FontSize="12.5" Foreground="{ThemeResource TextMutedBrush}" Margin="0,0,0,14" TextWrapping="Wrap"/>
@@ -1662,247 +1547,7 @@
                                 </StackPanel>
                             </ScrollViewer>
 
-                            <!-- SETTINGS TAB 2: EFFECTS -> MANAGE PLUGINS -->
-                            <Grid x:Name="SettingsEffectsPanel" Visibility="Visible">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="*"/>
-                                </Grid.RowDefinitions>
-
-                                <Grid Grid.Row="0" Margin="0,0,0,14">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Manage plugins" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                        <Button Content="+ Add Folder" Style="{StaticResource MatBtn}" Click="AddVstFolder_Click"/>
-                                        <Button Content="Scan plugins" Style="{StaticResource MatBtn}" Command="{Binding RescanVstCommand}"/>
-                                    </StackPanel>
-                                </Grid>
-
-                                <Grid Grid.Row="1" Margin="0,0,0,14">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="PluginBuiltInTabBtn" Content="Built-in VSTs" Style="{StaticResource MatPrimaryBtn}" Click="PluginBuiltInTab_Click"/>
-                                        <Button x:Name="PluginScannedTabBtn" Content="Scanned" Style="{StaticResource MatBtn}" Click="PluginScannedTab_Click"/>
-                                        <Button x:Name="PluginBlockedTabBtn" Content="Blocked" Style="{StaticResource MatBtn}" Click="PluginBlockedTab_Click"/>
-                                    </StackPanel>
-
-                                    <Button Grid.Column="1" Content="Unblock all" Style="{StaticResource MatBtn}"
-                                            Command="{Binding UnblockAllPluginsCommand}"/>
-                                </Grid>
-
-                                <ScrollViewer x:Name="BuiltInPluginsScroll" Grid.Row="2" Visibility="Visible" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel Spacing="10">
-                                        <!-- Master Bus & Channel Built-in VST Quick Manager -->
-                                        <Border Background="{ThemeResource BgCardBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="16,14">
-                                            <StackPanel Spacing="10">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0">
-                                                        <TextBlock Text="Leyline Studio Built-in VST Suite" FontWeight="SemiBold" FontSize="14.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                        <TextBlock Text="Included zero-latency 64-bit studio processors available on every channel and the Master Monitoring Bus."
-                                                                   FontSize="12" Foreground="{ThemeResource TextMutedBrush}" Margin="0,2,0,0"/>
-                                                    </StackPanel>
-                                                    <Button Grid.Column="1" Content="🎧 Master Bus VST Rack..." Style="{StaticResource MatPrimaryBtn}"
-                                                            Click="OpenMasterBusFxFromSettings_Click"/>
-                                                </Grid>
-
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <TextBlock Text="Apply Preset to All Channels:" FontSize="12" Foreground="{ThemeResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                    <Button Content="Broadcast" Tag="broadcast" Click="ApplyGlobalBuiltInPreset_Click" Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"/>
-                                                    <Button Content="Warm Mic" Tag="warmmic" Click="ApplyGlobalBuiltInPreset_Click" Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"/>
-                                                    <Button Content="Gaming" Tag="gaming" Click="ApplyGlobalBuiltInPreset_Click" Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"/>
-                                                    <Button Content="Music EQ" Tag="music" Click="ApplyGlobalBuiltInPreset_Click" Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"/>
-                                                    <Button Content="Reset All" Tag="reset" Click="ApplyGlobalBuiltInPreset_Click" Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <!-- Built-in VST 1: VoidGate -->
-                                        <Border Background="{ThemeResource BgCardBrush}" CornerRadius="6" Padding="14,10">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="1. VoidGate — Studio Noise Gate" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="Stage 1 • Eliminates ambient background noise, keyboard clicks, and room rumble (-80 dB to 0 dB threshold, 1–200 ms attack, 10–1000 ms release)"
-                                                               FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="10,0,0,0">
-                                                    <TextBlock Text="BUILT-IN VST" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-
-                                        <!-- Built-in VST 2: VoidEQ -->
-                                        <Border Background="{ThemeResource BgCardBrush}" CornerRadius="6" Padding="14,10">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="2. VoidEQ — 3-Band Biquad Studio Equalizer" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="Stage 2 • Precision stereo biquad Low Shelf (100 Hz), Mid Presence Peak (1.1 kHz), and High Air Shelf (8 kHz) with ±15 dB range"
-                                                               FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="10,0,0,0">
-                                                    <TextBlock Text="BUILT-IN VST" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-
-                                        <!-- Built-in VST 3: VoidComp -->
-                                        <Border Background="{ThemeResource BgCardBrush}" CornerRadius="6" Padding="14,10">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="3. VoidComp — Studio Dynamics Compressor" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="Stage 3 • Smooth RMS/Peak vocal &amp; program leveler (-60 dB to 0 dB threshold, 1:1 to 20:1 ratio, -12 dB to +24 dB makeup gain)"
-                                                               FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="10,0,0,0">
-                                                    <TextBlock Text="BUILT-IN VST" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-
-                                        <!-- Built-in VST 4: VoidLimiter -->
-                                        <Border Background="{ThemeResource BgCardBrush}" CornerRadius="6" Padding="14,10">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*"/>
-                                                    <ColumnDefinition Width="Auto"/>
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
-                                                    <TextBlock Text="4. VoidLimiter — Brickwall Peak Limiter" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                    <TextBlock Text="Stage 5 (Post-VST) • Instant-attack brickwall safety ceiling (-18 dB to -0.1 dB) preventing digital clipping on Personal and Stream mixes"
-                                                               FontSize="11.5" Foreground="{ThemeResource TextMutedBrush}" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                                <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center" Margin="10,0,0,0">
-                                                    <TextBlock Text="BUILT-IN VST" FontSize="10.5" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-                                    </StackPanel>
-                                </ScrollViewer>
-
-                                <ScrollViewer x:Name="BlockedPluginsScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel>
-                                        <Border Background="{ThemeResource BgCardBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Margin="0,0,0,14">
-                                            <StackPanel>
-                                                <Border BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="18,14">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="Broken plugins" FontWeight="SemiBold" FontSize="14" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                        <FontIcon Grid.Column="1" Glyph="&#xE70E;" FontSize="12" Foreground="{ThemeResource TextSecondaryBrush}"/>
-                                                    </Grid>
-                                                </Border>
-
-                                                <StackPanel Margin="18,14">
-                                                    <TextBlock Text="These plugins crashed during scanning and were blocked."
-                                                               FontSize="12.5" Foreground="{ThemeResource TextSecondaryBrush}" Margin="0,0,0,14"/>
-                                                    <ItemsControl ItemsSource="{Binding BrokenPlugins}">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Grid Margin="0,0,0,10">
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="Auto"/>
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                                    <Button Grid.Column="1" Content="{Binding OverrideButtonText}"
-                                                                            Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"
-                                                                            Tag="{Binding}" Click="ToggleAllowBlockedPlugin_Click"/>
-                                                                </Grid>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-
-                                        <Border Background="{ThemeResource BgCardBrush}" BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8">
-                                            <StackPanel>
-                                                <Border BorderBrush="{ThemeResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="18,14">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="Virtual instruments" FontWeight="SemiBold" FontSize="14" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                        <FontIcon Grid.Column="1" Glyph="&#xE70E;" FontSize="12" Foreground="{ThemeResource TextSecondaryBrush}"/>
-                                                    </Grid>
-                                                </Border>
-
-                                                <StackPanel Margin="18,14">
-                                                    <TextBlock Text="These plugins are instruments and cannot be used as effects."
-                                                               FontSize="12.5" Foreground="{ThemeResource TextSecondaryBrush}" Margin="0,0,0,14"/>
-                                                    <ItemsControl ItemsSource="{Binding VirtualInstrumentPlugins}">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Grid Margin="0,0,0,10">
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="Auto"/>
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                                                    <Button Grid.Column="1" Content="{Binding OverrideButtonText}"
-                                                                            Style="{StaticResource MatBtn}" Padding="10,4" FontSize="11.5"
-                                                                            Tag="{Binding}" Click="ToggleAllowBlockedPlugin_Click"/>
-                                                                </Grid>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-                                    </StackPanel>
-                                </ScrollViewer>
-
-                                <ScrollViewer x:Name="ScannedPluginsScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding ScannedEffectPlugins}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="{ThemeResource BgCardBrush}" CornerRadius="6" Padding="14,10" Margin="0,0,0,8">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel Grid.Column="0">
-                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" Foreground="{ThemeResource TextPrimaryBrush}"/>
-                                                            <TextBlock Text="{Binding FilePath}" FontSize="11" Foreground="{ThemeResource TextMutedBrush}" TextTrimming="CharacterEllipsis"/>
-                                                        </StackPanel>
-                                                        <Border Grid.Column="1" Background="{ThemeResource BgEmptyCellBrush}" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Format}" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource AccentPrimaryBrush}"/>
-                                                        </Border>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </Grid>
-
-                            <!-- SETTINGS TAB 3: BACKUP & RESTORE -->
+                            <!-- SETTINGS TAB 3: BACKUP & RESTORE (tab 2, Effects, opens the effects page) -->
                             <StackPanel x:Name="SettingsRestorePanel" Visibility="Collapsed">
                                 <TextBlock Text="Backup, Import &amp; Restore" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource TextPrimaryBrush}" Margin="0,0,0,14"/>
 

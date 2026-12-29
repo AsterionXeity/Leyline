@@ -35,6 +35,27 @@
                     <SolidColorBrush x:Key="SliderThumbBrush" Color="#B6A8FF"/>
                     <SolidColorBrush x:Key="MeterGreenBrush" Color="#2BD968"/>
                     <SolidColorBrush x:Key="ModalOverlayBrush" Color="#B8000000"/>
+
+                    <!-- The effects page -->
+                    <SolidColorBrush x:Key="RackBgBrush" Color="#0C0C0D"/>
+                    <SolidColorBrush x:Key="RackPanelBrush" Color="#111113"/>
+                    <SolidColorBrush x:Key="RackLineBrush" Color="#1E1E22"/>
+                    <SolidColorBrush x:Key="RackFieldBrush" Color="#151517"/>
+                    <SolidColorBrush x:Key="RackFieldBorderBrush" Color="#2A2A30"/>
+                    <SolidColorBrush x:Key="RackCardBrush" Color="#1A1A1D"/>
+                    <SolidColorBrush x:Key="RackCardHoverBrush" Color="#212125"/>
+                    <SolidColorBrush x:Key="RackCardBorderBrush" Color="#26262B"/>
+                    <SolidColorBrush x:Key="RackPopupBrush" Color="#141416"/>
+                    <SolidColorBrush x:Key="RackTextBrush" Color="#F2F2F2"/>
+                    <SolidColorBrush x:Key="RackLabelBrush" Color="#9A9AA2"/>
+                    <SolidColorBrush x:Key="RackDimBrush" Color="#8E8E96"/>
+                    <SolidColorBrush x:Key="RackFaintBrush" Color="#6E6E76"/>
+                    <SolidColorBrush x:Key="RackOutlineBrush" Color="#4A4A52"/>
+                    <SolidColorBrush x:Key="RackPillBorderBrush" Color="#409191ED"/>
+                    <SolidColorBrush x:Key="RackGreenBrush" Color="#3DDC97"/>
+                    <SolidColorBrush x:Key="RackAmberBrush" Color="#F5B544"/>
+                    <SolidColorBrush x:Key="RackLavenderBrush" Color="#B6A8FF"/>
+                    <SolidColorBrush x:Key="RackRedBrush" Color="#FF5C5C"/>
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Default">
@@ -59,6 +80,27 @@
                     <SolidColorBrush x:Key="SliderThumbBrush" Color="#B6A8FF"/>
                     <SolidColorBrush x:Key="MeterGreenBrush" Color="#2BD968"/>
                     <SolidColorBrush x:Key="ModalOverlayBrush" Color="#B8000000"/>
+
+                    <!-- The effects page -->
+                    <SolidColorBrush x:Key="RackBgBrush" Color="#0C0C0D"/>
+                    <SolidColorBrush x:Key="RackPanelBrush" Color="#111113"/>
+                    <SolidColorBrush x:Key="RackLineBrush" Color="#1E1E22"/>
+                    <SolidColorBrush x:Key="RackFieldBrush" Color="#151517"/>
+                    <SolidColorBrush x:Key="RackFieldBorderBrush" Color="#2A2A30"/>
+                    <SolidColorBrush x:Key="RackCardBrush" Color="#1A1A1D"/>
+                    <SolidColorBrush x:Key="RackCardHoverBrush" Color="#212125"/>
+                    <SolidColorBrush x:Key="RackCardBorderBrush" Color="#26262B"/>
+                    <SolidColorBrush x:Key="RackPopupBrush" Color="#141416"/>
+                    <SolidColorBrush x:Key="RackTextBrush" Color="#F2F2F2"/>
+                    <SolidColorBrush x:Key="RackLabelBrush" Color="#9A9AA2"/>
+                    <SolidColorBrush x:Key="RackDimBrush" Color="#8E8E96"/>
+                    <SolidColorBrush x:Key="RackFaintBrush" Color="#6E6E76"/>
+                    <SolidColorBrush x:Key="RackOutlineBrush" Color="#4A4A52"/>
+                    <SolidColorBrush x:Key="RackPillBorderBrush" Color="#409191ED"/>
+                    <SolidColorBrush x:Key="RackGreenBrush" Color="#3DDC97"/>
+                    <SolidColorBrush x:Key="RackAmberBrush" Color="#F5B544"/>
+                    <SolidColorBrush x:Key="RackLavenderBrush" Color="#B6A8FF"/>
+                    <SolidColorBrush x:Key="RackRedBrush" Color="#FF5C5C"/>
                 </ResourceDictionary>
 
                 <!-- ================================================================== -->
@@ -86,6 +128,27 @@
                     <SolidColorBrush x:Key="SliderThumbBrush" Color="#4355B9"/>
                     <SolidColorBrush x:Key="MeterGreenBrush" Color="#1E8E3E"/>
                     <SolidColorBrush x:Key="ModalOverlayBrush" Color="#77000000"/>
+
+                    <!-- The effects page -->
+                    <SolidColorBrush x:Key="RackBgBrush" Color="#F5F6FA"/>
+                    <SolidColorBrush x:Key="RackPanelBrush" Color="#ECEEF5"/>
+                    <SolidColorBrush x:Key="RackLineBrush" Color="#D5D9E6"/>
+                    <SolidColorBrush x:Key="RackFieldBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="RackFieldBorderBrush" Color="#CBD0E2"/>
+                    <SolidColorBrush x:Key="RackCardBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="RackCardHoverBrush" Color="#EEF0F8"/>
+                    <SolidColorBrush x:Key="RackCardBorderBrush" Color="#D5D9E6"/>
+                    <SolidColorBrush x:Key="RackPopupBrush" Color="#F8F9FC"/>
+                    <SolidColorBrush x:Key="RackTextBrush" Color="#191C20"/>
+                    <SolidColorBrush x:Key="RackLabelBrush" Color="#5A5E68"/>
+                    <SolidColorBrush x:Key="RackDimBrush" Color="#62666F"/>
+                    <SolidColorBrush x:Key="RackFaintBrush" Color="#74777F"/>
+                    <SolidColorBrush x:Key="RackOutlineBrush" Color="#A9AEBD"/>
+                    <SolidColorBrush x:Key="RackPillBorderBrush" Color="#809191ED"/>
+                    <SolidColorBrush x:Key="RackGreenBrush" Color="#12804F"/>
+                    <SolidColorBrush x:Key="RackAmberBrush" Color="#9A6200"/>
+                    <SolidColorBrush x:Key="RackLavenderBrush" Color="#4355B9"/>
+                    <SolidColorBrush x:Key="RackRedBrush" Color="#D93025"/>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

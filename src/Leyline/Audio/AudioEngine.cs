@@ -48,12 +48,26 @@ public sealed class AudioEngine : IDisposable
     /// <summary>A mix of its own for one listening device (the setup's "where do you hear each" columns).</summary>
     public sealed record DeviceMixSpec(string MixId, string DeviceId, Func<float> Volume);
 
-    private sealed class DeviceMix(DeviceMixSpec spec, MixingSampleProvider mixer, IWavePlayer? output)
+    private sealed class DeviceMix(DeviceMixSpec spec, MixingSampleProvider mixer, ISampleProvider master)
     {
         public DeviceMixSpec Spec { get; } = spec;
         public MixingSampleProvider Mixer { get; } = mixer;
-        public IWavePlayer? Output { get; } = output;
+
+        /// <summary>What the output plays: the mixer with the mix's volume and limiter.</summary>
+        public ISampleProvider Master { get; } = master;
+
+        public IWavePlayer? Output { get; private set; }
+
+        public void Open()
+        {
+            try { Output?.Stop(); Output?.Dispose(); } catch { }
+            Output = CreateMixOutput(Spec.DeviceId, Master);
+        }
     }
+
+    // Device mixes whose device the engine's own mixes play on as well, and which of those (index as
+    // _listeningMixIndex). Replaced, never changed in place: the playback threads read it.
+    private volatile Dictionary<string, int[]> _sharedDevices = new();
 
     private readonly List<DeviceMix> _deviceMixes = new();
     private string _currentMonitorDeviceId = string.Empty;
@@ -171,7 +185,8 @@ public sealed class AudioEngine : IDisposable
                     Name = dev.FriendlyName,
                     Kind = isVirt ? AudioEndpointKind.VirtualEndpoint : AudioEndpointKind.RenderOutput,
                     IsDefault = dev.ID == defaultRenderId,
-                    IsVirtual = isVirt
+                    IsVirtual = isVirt,
+                    ListenKind = ListenKindOf(dev, dev.FriendlyName)
                 });
             }
         }
@@ -179,6 +194,34 @@ public sealed class AudioEngine : IDisposable
         {
         }
         return list;
+    }
+
+    // PKEY_AudioEndpoint_FormFactor: what Windows takes the device for (1 is speakers, 3 headphones, 5 a headset)
+    private static readonly PropertyKey FormFactor = new(new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
+
+    private static ListenKind ListenKindOf(MMDevice device, string name)
+    {
+        int form = -1;
+        try
+        {
+            if (device.Properties.Contains(FormFactor))
+                form = Convert.ToInt32(device.Properties[FormFactor].Value);
+        }
+        catch { }
+        // The name first: many USB headsets tell Windows they are speakers
+        return ListenKindOf(name) is var byName and not ListenKind.Other ? byName
+            : form is 3 or 5 ? ListenKind.Headphones
+            : form == 1 ? ListenKind.Speakers
+            : ListenKind.Other;
+    }
+
+    /// <summary>What a device's name says it is ("Headphones (Arctis Nova Pro)").</summary>
+    public static ListenKind ListenKindOf(string name)
+    {
+        bool Says(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+        return Says("Headphone") || Says("Headset") || Says("Earphone") || Says("Earbud") || Says("AirPods") ? ListenKind.Headphones
+            : name.StartsWith("Speaker", StringComparison.OrdinalIgnoreCase) ? ListenKind.Speakers
+            : ListenKind.Other;
     }
 
     public static bool IsVirtualEndpointName(string friendlyName)
@@ -202,7 +245,7 @@ public sealed class AudioEngine : IDisposable
 
     /// <summary>
     /// Connects the user's selected Monitoring Output Device STRICTLY to the selected Listening Mix.
-    /// If deviceId is empty ("None / Unselected"), monitoring is completely turned off (never auto-selects a default device).
+    /// If deviceId is empty ("None"), monitoring is completely turned off (never auto-selects a default device).
     /// </summary>
     public void SetMonitorOutputDevice(string? deviceId)
     {
@@ -212,6 +255,227 @@ public sealed class AudioEngine : IDisposable
             _currentMonitorDeviceId = deviceId ?? string.Empty;
             RebuildMonitorAndExtraOutputs();
             RestartChannelsOnDevices(previousId, _currentMonitorDeviceId);
+        }
+    }
+
+    /// <summary>
+    /// Opens everything that plays on a device again: a change of its format in Windows ends those streams. Windows can
+    /// need a moment before it lets a stream open again, so check <see cref="OutputsRun"/> a little later. Slow: not
+    /// for the UI thread. Channels that record from the device: <see cref="RestartChannelsOn"/>.
+    /// </summary>
+    public void ReopenOutputs(string deviceId, string monitorDeviceId)
+    {
+        lock (_engineLock)
+        {
+            bool Same(string id) => deviceId.Equals(id, StringComparison.OrdinalIgnoreCase);
+            // Still held by another program: leave the other devices playing instead of rebuilding them for nothing
+            if (Same(monitorDeviceId) && _monitorOut == null && !CanOpen(deviceId))
+                return;
+            _currentMonitorDeviceId = monitorDeviceId;
+            try
+            {
+                // First: whether the others read the Stream Mix or a copy of it depends on this one being open
+                bool isStream = Same(_currentStreamDeviceId);
+                if (isStream)
+                    ApplyStreamOutputDevice(_currentStreamDeviceId);
+                if (isStream || Same(monitorDeviceId) || _extraOutputIds.Any(ids => ids.Any(Same)))
+                    RebuildMonitorAndExtraOutputs();
+            }
+            finally
+            {
+                // A device that didn't open is forgotten; this one is only busy
+                _currentMonitorDeviceId = monitorDeviceId;
+            }
+            foreach (var mix in _deviceMixes.Where(m => Same(m.Spec.DeviceId)))
+                mix.Open();
+        }
+    }
+
+    private static bool CanOpen(string deviceId)
+    {
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDevice(deviceId);
+            if (device.State != DeviceState.Active)
+                return false;
+            using var client = device.AudioClient;
+            client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.None, OutputLatencyMs * 10_000L, 0, client.MixFormat, Guid.Empty);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // When to try a stopped output again: another program can hold its device, so less and less often
+    private readonly Dictionary<string, (long NotBefore, long Wait)> _retries = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Starts the outputs besides the listening device that have stopped or never opened (unplugged and back, format
+    /// changed in Windows, held by another program). The ones that play are left alone. Slow: not for the UI thread.
+    /// </summary>
+    public void ReopenStoppedOutputs()
+    {
+        lock (_engineLock)
+        {
+            var stoppedMixes = _deviceMixes.Where(m => !Plays(m.Output)).ToList();
+            var stoppedExtras = new List<(int Mix, string DeviceId)>();
+            for (int mix = 0; mix < _extraOutputIds.Length; mix++)
+            {
+                foreach (string id in _extraOutputIds[mix])
+                {
+                    bool onMonitor = _listeningMixIndex == mix && id.Equals(_currentMonitorDeviceId, StringComparison.OrdinalIgnoreCase);
+                    if (!onMonitor && !_extraOutputs.Any(o => o.Mix == mix && o.DeviceId.Equals(id, StringComparison.OrdinalIgnoreCase) && Plays(o.Output)))
+                        stoppedExtras.Add((mix, id));
+                }
+            }
+            bool streamStopped = !string.IsNullOrWhiteSpace(_currentStreamDeviceId) && !Plays(_streamOut) &&
+                                 !_currentStreamDeviceId.Equals(_currentMonitorDeviceId, StringComparison.OrdinalIgnoreCase) &&
+                                 !LeylineCableService.TryGetCable(_currentStreamDeviceId, out _);
+            if (stoppedMixes.Count == 0 && stoppedExtras.Count == 0 && !streamStopped)
+            {
+                _retries.Clear();
+                return;
+            }
+
+            using var enumerator = new MMDeviceEnumerator();
+            bool Due(string key, string deviceId)
+            {
+                try
+                {
+                    using var device = enumerator.GetDevice(deviceId);
+                    if (device.State == DeviceState.Active)
+                        return !_retries.TryGetValue(key, out var retry) || Environment.TickCount64 >= retry.NotBefore;
+                }
+                catch { }
+                _retries.Remove(key);   // unplugged: try at once when it's back
+                return false;
+            }
+            void Tried(string key, bool plays)
+            {
+                if (plays)
+                {
+                    _retries.Remove(key);
+                    return;
+                }
+                long wait = _retries.TryGetValue(key, out var last) ? Math.Min(60_000, last.Wait * 2) : 4_000;
+                _retries[key] = (Environment.TickCount64 + wait, wait);
+            }
+
+            // A Stream output of your choice (Leyline's own cable looks after itself)
+            if (streamStopped)
+            {
+                string key = "stream" + _currentStreamDeviceId;
+                bool hadOutput = _streamOut != null;
+                if (Due(key, _currentStreamDeviceId))
+                {
+                    ApplyStreamOutputDevice(_currentStreamDeviceId);
+                    Tried(key, Plays(_streamOut));
+                }
+                else if (hadOutput)
+                {
+                    try { _streamOut?.Stop(); _streamOut?.Dispose(); } catch { }
+                    _streamOut = null;
+                }
+                // Only when it started or gave up reading the mix: the others then change to a copy, or read it themselves
+                if (hadOutput || _streamOut != null)
+                    RefreshMonitorSourceIfListeningTo(1);
+            }
+
+            foreach (var mix in stoppedMixes)
+            {
+                string key = mix.Spec.MixId + mix.Spec.DeviceId;
+                if (!Due(key, mix.Spec.DeviceId))
+                    continue;
+                mix.Open();
+                Tried(key, Plays(mix.Output));
+            }
+
+            foreach (var group in stoppedExtras.GroupBy(e => e.Mix))
+            {
+                int mix = group.Key;
+                var ended = _extraOutputs.Where(o => o.Mix == mix && !Plays(o.Output)).ToList();
+                bool readerEnded = ended.Any(o => o.Tap == null);
+                foreach (var output in ended)
+                    CloseExtraOutput(output);
+                if (readerEnded)
+                {
+                    // It read the mix and the others play copies of what it read: the first of them takes over
+                    var others = _extraOutputs.Where(o => o.Mix == mix).ToList();
+                    foreach (var output in others)
+                        CloseExtraOutput(output);
+                    foreach (var output in others)
+                        OpenExtraOutput(mix, output.DeviceId, enumerator);
+                }
+                foreach (var (_, id) in group)
+                {
+                    bool Same(ExtraOutput o) => o.Mix == mix && o.DeviceId.Equals(id, StringComparison.OrdinalIgnoreCase);
+                    string key = mix + id;
+                    if (_extraOutputs.Any(Same) || !Due(key, id))
+                        continue;
+                    OpenExtraOutput(mix, id, enumerator);
+                    Tried(key, _extraOutputs.Any(o => Same(o) && Plays(o.Output)));
+                }
+            }
+            FindSharedDevices();
+        }
+    }
+
+    private static bool Plays(IWavePlayer? output) => output?.PlaybackState == PlaybackState.Playing;
+
+    // A device mix can be on a device that plays an engine mix too (you listen on the speakers it was made for, or
+    // Leyline fell back to them). A channel in both would play there twice: ChannelStripProcessor leaves one out.
+    private void FindSharedDevices()
+    {
+        var shared = new Dictionary<string, int[]>();
+        foreach (var mix in _deviceMixes)
+        {
+            bool Same(string id) => mix.Spec.DeviceId.Equals(id, StringComparison.OrdinalIgnoreCase);
+            var playing = _extraOutputs.Where(o => Same(o.DeviceId)).Select(o => o.Mix).ToList();
+            if (_monitorOut != null && Same(_currentMonitorDeviceId))
+                playing.Add(_listeningMixIndex);
+            if (playing.Count > 0)
+                shared[mix.Spec.MixId] = playing.Distinct().ToArray();
+        }
+        _sharedDevices = shared;
+    }
+
+    private int[]? EngineMixesOnDeviceOf(string mixId) => _sharedDevices.GetValueOrDefault(mixId);
+
+    /// <summary>
+    /// Whether everything that should play on a device does. <paramref name="monitorDeviceId"/>: the device you chose to
+    /// listen on, which the engine forgets when it doesn't open.
+    /// </summary>
+    public bool OutputsRun(string deviceId, string monitorDeviceId)
+    {
+        bool Same(string id) => deviceId.Equals(id, StringComparison.OrdinalIgnoreCase);
+        lock (_engineLock)
+        {
+            bool isMonitor = Same(monitorDeviceId);
+            if (isMonitor && !(Same(_currentMonitorDeviceId) && Plays(_monitorOut)))
+                return false;
+            if (Same(_currentStreamDeviceId) && !isMonitor && !Plays(_streamOut))
+                return false;
+            for (int mix = 0; mix < _extraOutputIds.Length; mix++)
+            {
+                if (_extraOutputIds[mix].Any(Same) && !(isMonitor && _listeningMixIndex == mix) &&
+                    !_extraOutputs.Any(o => o.Mix == mix && Same(o.DeviceId) && Plays(o.Output)))
+                    return false;
+            }
+            return _deviceMixes.All(m => !Same(m.Spec.DeviceId) || Plays(m.Output));
+        }
+    }
+
+    /// <summary>Starts the channels that record from a device again. UI thread: it changes their models.</summary>
+    public void RestartChannelsOn(string deviceId)
+    {
+        lock (_engineLock)
+        {
+            foreach (var model in _channels.Select(c => c.Model)
+                         .Where(m => deviceId.Equals(m.DeviceId, StringComparison.OrdinalIgnoreCase)).ToList())
+                AddOrRestartChannel(model);
         }
     }
 
@@ -227,7 +491,7 @@ public sealed class AudioEngine : IDisposable
             _monitorTap = null;
             _currentMonitorDeviceId = deviceId ?? string.Empty;
 
-            // If user selected "None (Unselected)", keep monitoring completely off
+            // If user selected "None", keep monitoring completely off
             if (string.IsNullOrWhiteSpace(deviceId))
                 return;
 
@@ -247,6 +511,12 @@ public sealed class AudioEngine : IDisposable
             }
             catch
             {
+                // Nothing reads the mix here: without this the extra outputs would wait for copies of it
+                try { _monitorOut?.Dispose(); } catch { }
+                _monitorOut = null;
+                if (_monitorTap is { } tap)
+                    tap.Mix.RemoveTap(tap.Tap);
+                _monitorTap = null;
                 _currentMonitorDeviceId = string.Empty;
             }
         }
@@ -412,53 +682,62 @@ public sealed class AudioEngine : IDisposable
     // monitor and all extra outputs are rebuilt together whenever one of them changes.
     private void RebuildMonitorAndExtraOutputs()
     {
-        foreach (var extra in _extraOutputs)
-        {
-            extra.Output.Stop();
-            extra.Output.Dispose();
-            if (extra.Tap != null)
-                MixProvider(extra.Mix).RemoveTap(extra.Tap);
-        }
-        _extraOutputs.Clear();
+        foreach (var extra in _extraOutputs.ToList())
+            CloseExtraOutput(extra);
 
         ApplyMonitorOutputDevice(_currentMonitorDeviceId);
 
         using var enumerator = new MMDeviceEnumerator();
         for (int mixIndex = 0; mixIndex < _extraOutputIds.Length; mixIndex++)
         {
-            var mix = MixProvider(mixIndex);
-            bool mixIsRead = HasOwnOutput(mixIndex) || (_monitorOut != null && _listeningMixIndex == mixIndex);
-
             foreach (string deviceId in _extraOutputIds[mixIndex])
             {
                 if (_monitorOut != null && _listeningMixIndex == mixIndex &&
                     deviceId.Equals(_currentMonitorDeviceId, StringComparison.OrdinalIgnoreCase))
                     continue;   // already playing this mix there
 
-                BufferedWaveProvider? tap = null;
-                try
-                {
-                    var device = enumerator.GetDevice(deviceId);
-                    if (device == null || device.State != DeviceState.Active || device.DataFlow != DataFlow.Render)
-                        continue;
-
-                    ISampleProvider source = mix;
-                    if (mixIsRead)
-                        (source, tap) = mix.AddTap();
-
-                    var output = CreateListeningOutput(device);
-                    output.Init(source);
-                    output.Play();
-                    _extraOutputs.Add(new ExtraOutput(mixIndex, deviceId, output, tap));
-                    mixIsRead = true;
-                }
-                catch
-                {
-                    if (tap != null)
-                        mix.RemoveTap(tap);
-                }
+                OpenExtraOutput(mixIndex, deviceId, enumerator);
             }
         }
+        FindSharedDevices();
+    }
+
+    private void OpenExtraOutput(int mixIndex, string deviceId, MMDeviceEnumerator enumerator)
+    {
+        var mix = MixProvider(mixIndex);
+        bool mixIsRead = HasOwnOutput(mixIndex) || (_monitorOut != null && _listeningMixIndex == mixIndex) ||
+                         _extraOutputs.Any(o => o.Mix == mixIndex);
+        BufferedWaveProvider? tap = null;
+        IWavePlayer? output = null;
+        try
+        {
+            var device = enumerator.GetDevice(deviceId);
+            if (device == null || device.State != DeviceState.Active || device.DataFlow != DataFlow.Render)
+                return;
+
+            ISampleProvider source = mix;
+            if (mixIsRead)
+                (source, tap) = mix.AddTap();
+
+            output = CreateListeningOutput(device);
+            output.Init(source);
+            output.Play();
+            _extraOutputs.Add(new ExtraOutput(mixIndex, deviceId, output, tap));
+        }
+        catch
+        {
+            try { output?.Dispose(); } catch { }
+            if (tap != null)
+                mix.RemoveTap(tap);
+        }
+    }
+
+    private void CloseExtraOutput(ExtraOutput extra)
+    {
+        try { extra.Output.Stop(); extra.Output.Dispose(); } catch { }
+        if (extra.Tap != null)
+            MixProvider(extra.Mix).RemoveTap(extra.Tap);
+        _extraOutputs.Remove(extra);
     }
 
     private void ApplyStreamOutputDevice(string? deviceId)
@@ -491,7 +770,7 @@ public sealed class AudioEngine : IDisposable
     /// </summary>
     private static IWavePlayer CreateListeningOutput(MMDevice device) =>
         IsVirtualEndpointName(device.FriendlyName)
-            ? new WasapiOut(device, AudioClientShareMode.Shared, true, OutputLatencyMs)
+            ? new WindowsOutput(device, OutputLatencyMs)
             : new HeadsetOutput(device, OutputLatencyMs);
 
     /// <summary>
@@ -515,7 +794,7 @@ public sealed class AudioEngine : IDisposable
                 if (target == null || target.State != DeviceState.Active || target.DataFlow != DataFlow.Render)
                     return null;
                 output = recordable
-                    ? new WasapiOut(target, AudioClientShareMode.Shared, true, OutputLatencyMs)
+                    ? new WindowsOutput(target, OutputLatencyMs)
                     : CreateListeningOutput(target);
             }
             output.Init(mix);
@@ -553,6 +832,7 @@ public sealed class AudioEngine : IDisposable
     {
         lock (_engineLock)
         {
+            var before = _deviceMixes.Select(m => m.Spec.DeviceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var old in _deviceMixes)
             {
                 try { old.Output?.Stop(); old.Output?.Dispose(); } catch { }
@@ -567,8 +847,16 @@ public sealed class AudioEngine : IDisposable
                 foreach (var ch in _channels)
                     mixer.AddMixerInput(ch.GetDeviceSend(spec.MixId));
                 var master = new MasterBusSampleProvider(mixer, FxChainProcessor.WithSafetyLimiter(), spec.Volume, null);
-                _deviceMixes.Add(new DeviceMix(spec, mixer, CreateMixOutput(spec.DeviceId, master)));
+                var mix = new DeviceMix(spec, mixer, master);
+                mix.Open();
+                _deviceMixes.Add(mix);
             }
+            FindSharedDevices();
+
+            // A channel must not record a device a mix plays on now, and may again once none does
+            before.SymmetricExceptWith(_deviceMixes.Select(m => m.Spec.DeviceId));
+            foreach (string id in before)
+                RestartChannelsOnDevices(string.Empty, id);
         }
     }
 
@@ -594,7 +882,7 @@ public sealed class AudioEngine : IDisposable
         lock (_engineLock)
         {
             RemoveChannel(model.Id);
-            var proc = new ChannelStripProcessor(model, IsMixOutputDevice);
+            var proc = new ChannelStripProcessor(model, IsMixOutputDevice, EngineMixesOnDeviceOf);
             _channels.Add(proc);
             _personalMixer.AddMixerInput(proc.MonitorOutput);
             _streamMixer.AddMixerInput(proc.StreamOutput);
