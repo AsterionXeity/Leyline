@@ -104,13 +104,7 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
         {
             uint pid = ResolveCurrentProcessId();
             if (pid == 0)
-                return;
-
-            audioClientPtr = ActivateProcessAudioClient(pid);
-            if (audioClientPtr == IntPtr.Zero)
-                return;
-
-            void** acVtbl = *(void***)audioClientPtr;
+                throw new InvalidOperationException("The app to record isn't running.");
 
             // Prepare WAVEFORMATEX for 48000 Hz, 2-channel 32-bit IEEE Float
             WaveFormatExFloat fmt = new()
@@ -128,26 +122,43 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
             // AUDCLNT_SHAREMODE_SHARED = 0
             // AUDCLNT_STREAMFLAGS_LOOPBACK (0x00020000) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK (0x00040000) | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM (0x80000000) | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY (0x08000000)
             const uint streamFlags = 0x00020000u | 0x00040000u | 0x80000000u | 0x08000000u;
-            var initialize = (delegate* unmanaged[Stdcall]<IntPtr, int, uint, long, long, WaveFormatExFloat*, IntPtr, int>)acVtbl[3];
 
-            int hr = initialize(audioClientPtr, 0, streamFlags, 200_000, 0, &fmt, IntPtr.Zero);
-            if (hr < 0)
-                return;
+            // Windows allows one recording of a process at a time, and answers E_UNEXPECTED while there is another: a
+            // channel that restarts can be here before its old recording has closed
+            void** acVtbl;
+            for (int waitedMs = 0; ; waitedMs += 20)
+            {
+                audioClientPtr = ActivateProcessAudioClient(pid);
+                // IAudioClient after IUnknown: 3 Initialize, 4 GetBufferSize, 5 GetStreamLatency, 6 GetCurrentPadding,
+                // 7 IsFormatSupported, 8 GetMixFormat, 9 GetDevicePeriod, 10 Start, 11 Stop, 12 Reset,
+                // 13 SetEventHandle, 14 GetService
+                acVtbl = *(void***)audioClientPtr;
+                var initialize = (delegate* unmanaged[Stdcall]<IntPtr, int, uint, long, long, WaveFormatExFloat*, IntPtr, int>)acVtbl[3];
+                int hr = initialize(audioClientPtr, 0, streamFlags, 200_000, 0, &fmt, IntPtr.Zero);
+                if (!_isCapturing)
+                    return;
+                if (hr != unchecked((int)0x8000FFFF) || waitedMs >= 3000)
+                {
+                    Check(hr, "IAudioClient.Initialize");
+                    break;
+                }
+                Marshal.Release(audioClientPtr);
+                audioClientPtr = IntPtr.Zero;
+                Thread.Sleep(20);
+            }
 
             eventHandle = CreateEventW(IntPtr.Zero, false, false, null);
-            var setEventHandle = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)acVtbl[7];
-            setEventHandle(audioClientPtr, eventHandle);
+            var setEventHandle = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, int>)acVtbl[13];
+            Check(setEventHandle(audioClientPtr, eventHandle), "IAudioClient.SetEventHandle");
 
             Guid iidCapture = IID_IAudioCaptureClient;
             var getService = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, out IntPtr, int>)acVtbl[14];
-            if (getService(audioClientPtr, &iidCapture, out captureClientPtr) < 0 || captureClientPtr == IntPtr.Zero)
-                return;
+            Check(getService(audioClientPtr, &iidCapture, out captureClientPtr), "IAudioClient.GetService");
 
-            var start = (delegate* unmanaged[Stdcall]<IntPtr, int>)acVtbl[5];
-            var stop = (delegate* unmanaged[Stdcall]<IntPtr, int>)acVtbl[6];
+            var start = (delegate* unmanaged[Stdcall]<IntPtr, int>)acVtbl[10];
+            var stop = (delegate* unmanaged[Stdcall]<IntPtr, int>)acVtbl[11];
 
-            if (start(audioClientPtr) < 0)
-                return;
+            Check(start(audioClientPtr), "IAudioClient.Start");
 
             void** capVtbl = *(void***)captureClientPtr;
             var getBuffer = (delegate* unmanaged[Stdcall]<IntPtr, out byte*, out uint, out uint, out ulong, out ulong, int>)capVtbl[3];
@@ -160,34 +171,33 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
             {
                 WaitForSingleObject(eventHandle, 50);
 
-                while (_isCapturing && getNextPacketSize(captureClientPtr, out uint packetLength) >= 0 && packetLength > 0)
+                while (_isCapturing)
                 {
-                    if (getBuffer(captureClientPtr, out byte* dataPtr, out uint framesAvailable, out uint flags, out _, out _) >= 0)
+                    Check(getNextPacketSize(captureClientPtr, out uint packetLength), "IAudioCaptureClient.GetNextPacketSize");
+                    if (packetLength == 0)
+                        break;
+
+                    Check(getBuffer(captureClientPtr, out byte* dataPtr, out uint framesAvailable, out uint flags, out _, out _), "IAudioCaptureClient.GetBuffer");
+
+                    int bytesToCopy = (int)(framesAvailable * 8);
+                    if (bytesToCopy > 0)
                     {
-                        int bytesToCopy = (int)(framesAvailable * 8);
-                        if (bytesToCopy > 0)
+                        if (managedBuf.Length < bytesToCopy)
+                            managedBuf = new byte[bytesToCopy * 2];
+
+                        if ((flags & 0x2) != 0 || dataPtr == null) // AUDCLNT_BUFFERFLAGS_SILENT
                         {
-                            if (managedBuf.Length < bytesToCopy)
-                                managedBuf = new byte[bytesToCopy * 2];
-
-                            if ((flags & 0x2) != 0 || dataPtr == null) // AUDCLNT_BUFFERFLAGS_SILENT
-                            {
-                                Array.Clear(managedBuf, 0, bytesToCopy);
-                            }
-                            else
-                            {
-                                Marshal.Copy((IntPtr)dataPtr, managedBuf, 0, bytesToCopy);
-                            }
-
-                            DataAvailable?.Invoke(this, new WaveInEventArgs(managedBuf, bytesToCopy));
+                            Array.Clear(managedBuf, 0, bytesToCopy);
+                        }
+                        else
+                        {
+                            Marshal.Copy((IntPtr)dataPtr, managedBuf, 0, bytesToCopy);
                         }
 
-                        releaseBuffer(captureClientPtr, framesAvailable);
+                        DataAvailable?.Invoke(this, new WaveInEventArgs(managedBuf, bytesToCopy));
                     }
-                    else
-                    {
-                        break;
-                    }
+
+                    Check(releaseBuffer(captureClientPtr, framesAvailable), "IAudioCaptureClient.ReleaseBuffer");
                 }
             }
 
@@ -196,6 +206,7 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
         catch (Exception ex)
         {
             error = ex;
+            _isCapturing = false;   // so that StartRecording can try again
         }
         finally
         {
@@ -206,14 +217,22 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
         }
     }
 
+    private static void Check(int hr, string call)
+    {
+        if (hr < 0)
+            throw new COMException($"{call} failed (0x{hr:X8}).", hr);
+    }
+
     private static IntPtr ActivateProcessAudioClient(uint processId)
     {
-        IntPtr completionEvent = CreateEventW(IntPtr.Zero, true, false, null);
-        ActivationCompletionState state = new()
+        // On the heap and counted: Windows still releases it after it has signalled the event, when this method may
+        // have returned already (on the stack, that crashed the app inside MMDevApi.dll)
+        var state = (ActivationCompletionState*)NativeMemory.Alloc((nuint)sizeof(ActivationCompletionState));
+        *state = new ActivationCompletionState
         {
             Vtbl = CompletionHandlerVtbl,
             RefCount = 1,
-            CompletionEvent = completionEvent
+            CompletionEvent = CreateEventW(IntPtr.Zero, true, false, null)
         };
 
         try
@@ -233,40 +252,33 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
             };
 
             Guid iidAudioClient = IID_IAudioClient;
-            int hr = ActivateAudioInterfaceAsync(
+            Check(ActivateAudioInterfaceAsync(
                 VirtualAudioDeviceProcessLoopback,
                 ref iidAudioClient,
                 &activatePropVar,
-                (IntPtr)(&state),
-                out IntPtr asyncOpPtr);
+                (IntPtr)state,
+                out IntPtr asyncOpPtr), "ActivateAudioInterfaceAsync");
 
-            if (hr < 0)
-                return IntPtr.Zero;
-
-            WaitForSingleObject(completionEvent, 3000);
-
-            if (asyncOpPtr != IntPtr.Zero)
+            try
             {
+                if (WaitForSingleObject(state->CompletionEvent, 3000) != 0)
+                    throw new TimeoutException("Windows didn't answer the request to record the app.");
+
                 void** opVtbl = *(void***)asyncOpPtr;
                 var getActivateResult = (delegate* unmanaged[Stdcall]<IntPtr, out int, out IntPtr, int>)opVtbl[3];
-                if (getActivateResult(asyncOpPtr, out int activateHr, out IntPtr activatedInterface) >= 0 && activateHr >= 0)
-                {
-                    Marshal.Release(asyncOpPtr);
-                    return activatedInterface;
-                }
+                Check(getActivateResult(asyncOpPtr, out int activateHr, out IntPtr activatedInterface), "GetActivateResult");
+                Check(activateHr, "Activating process loopback");
+                return activatedInterface;
+            }
+            finally
+            {
                 Marshal.Release(asyncOpPtr);
             }
         }
-        catch
-        {
-        }
         finally
         {
-            if (completionEvent != IntPtr.Zero)
-                CloseHandle(completionEvent);
+            ReleaseCompletionState(state);
         }
-
-        return IntPtr.Zero;
     }
 
     private static readonly IntPtr* CompletionHandlerVtbl = CreateCompletionVtbl();
@@ -290,6 +302,7 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
     {
         if (*iid == IID_IUnknown || *iid == IID_ICompletionHandler || *iid == IID_IAgileObject)
         {
+            Interlocked.Increment(ref thisPtr->RefCount);
             *ppv = thisPtr;
             return 0;
         }
@@ -298,10 +311,21 @@ public sealed unsafe class ProcessLoopbackCapture : IWaveIn
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint Completion_AddRef(ActivationCompletionState* thisPtr) => 1;
+    private static uint Completion_AddRef(ActivationCompletionState* thisPtr) => Interlocked.Increment(ref thisPtr->RefCount);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static uint Completion_Release(ActivationCompletionState* thisPtr) => 1;
+    private static uint Completion_Release(ActivationCompletionState* thisPtr) => ReleaseCompletionState(thisPtr);
+
+    private static uint ReleaseCompletionState(ActivationCompletionState* state)
+    {
+        uint left = Interlocked.Decrement(ref state->RefCount);
+        if (left == 0)
+        {
+            CloseHandle(state->CompletionEvent);
+            NativeMemory.Free(state);
+        }
+        return left;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int Completion_ActivateCompleted(ActivationCompletionState* thisPtr, IntPtr activateOperation)
