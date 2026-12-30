@@ -2,46 +2,60 @@ using System.Runtime.InteropServices;
 
 namespace Leyline.Audio;
 
-/// <summary>Which process started which.</summary>
-public static class ProcessTree
+/// <summary>The programs running at one moment, and which one started which.</summary>
+public sealed class ProcessTree(IReadOnlyDictionary<uint, (string Name, uint Parent)> processes)
 {
     /// <summary>
-    /// The given processes without those that another one of them started (directly or through others). Windows records
-    /// a process together with everything it started, so a launcher's recording already holds its game.
+    /// The running processes of a program (name without .exe). Of a program that starts itself again for its parts, as
+    /// browsers do, only the first one: Windows records a process together with everything it started.
     /// </summary>
-    public static List<uint> WithoutDescendants(IReadOnlyCollection<uint> pids)
+    public List<uint> Find(string name)
     {
-        if (pids.Count < 2)
-            return pids.ToList();
-
-        var parents = GetParents();
-        return pids.Where(pid =>
-        {
-            var seen = new HashSet<uint> { pid };
-            for (uint p = pid; parents.TryGetValue(p, out uint parent) && seen.Add(parent); p = parent)
-                if (pids.Contains(parent))
-                    return false;
-            return true;
-        }).ToList();
+        var all = processes.Where(p => p.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(p => p.Key).ToList();
+        return WithoutDescendants(all);
     }
 
-    private static Dictionary<uint, uint> GetParents()
+    /// <summary>
+    /// The given processes without those that another one of them started (directly or through others): a launcher's
+    /// recording already holds its game.
+    /// </summary>
+    public List<uint> WithoutDescendants(IReadOnlyCollection<uint> pids) =>
+        pids.Where(pid => !pids.Any(other => other != pid && IsPartOf(pid, other))).ToList();
+
+    /// <summary>Whether a process is the given one, or was started by it (directly or through others).</summary>
+    public bool IsPartOf(uint pid, uint root)
     {
-        var parents = new Dictionary<uint, uint>();
+        var seen = new HashSet<uint>();
+        for (uint p = pid; seen.Add(p); p = processes[p].Parent)
+        {
+            if (p == root)
+                return true;
+            if (!processes.ContainsKey(p))
+                return false;
+        }
+        return false;
+    }
+
+    public static ProcessTree Read()
+    {
+        var processes = new Dictionary<uint, (string, uint)>();
         IntPtr snapshot = CreateToolhelp32Snapshot(2 /* TH32CS_SNAPPROCESS */, 0);
         if (snapshot == new IntPtr(-1))
-            return parents;
+            throw new System.ComponentModel.Win32Exception();
         try
         {
             var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
             for (bool ok = Process32FirstW(snapshot, ref entry); ok; ok = Process32NextW(snapshot, ref entry))
-                parents[entry.ProcessId] = entry.ParentProcessId;
+            {
+                string name = entry.ExeFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? entry.ExeFile[..^4] : entry.ExeFile;
+                processes[entry.ProcessId] = (name, entry.ParentProcessId);
+            }
         }
         finally
         {
             CloseHandle(snapshot);
         }
-        return parents;
+        return new ProcessTree(processes);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

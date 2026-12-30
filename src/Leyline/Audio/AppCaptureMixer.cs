@@ -22,6 +22,13 @@ public sealed class AppCaptureMixer(Action<float[], int> onMixed)
     private readonly object _lock = new();
     private readonly Dictionary<object, Source> _sources = new();
 
+    /// <summary>A recording has ended: the others no longer wait for it.</summary>
+    public void Remove(object recording)
+    {
+        lock (_lock)
+            _sources.Remove(recording);
+    }
+
     /// <summary>Adds what one app's recording delivered. Passes on (samples, frames) mixed blocks, one at a time.</summary>
     public void Write(object recording, ReadOnlySpan<byte> audio)
     {

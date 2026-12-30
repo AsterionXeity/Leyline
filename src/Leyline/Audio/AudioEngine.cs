@@ -491,6 +491,20 @@ public sealed class AudioEngine : IDisposable
 
     private int[]? EngineMixesOnDeviceOf(string mixId) => _sharedDevices.GetValueOrDefault(mixId);
 
+    // The mixes you listen to (the Personal Mix as "", device mixes by ID) that play on one of these devices. Waits for
+    // the engine: not for the UI or audio threads.
+    private HashSet<string> ListeningMixesOn(IReadOnlySet<string> deviceIds)
+    {
+        lock (_engineLock)
+        {
+            var mixes = _deviceMixes.Where(m => deviceIds.Contains(m.Spec.DeviceId)).Select(m => m.Spec.MixId).ToHashSet();
+            if ((_monitorOut != null && _listeningMixIndex == 0 && deviceIds.Contains(_currentMonitorDeviceId)) ||
+                _extraOutputs.Any(o => o.Mix == 0 && deviceIds.Contains(o.DeviceId)))
+                mixes.Add(string.Empty);
+            return mixes;
+        }
+    }
+
     /// <summary>
     /// Whether everything that should play on a device does. <paramref name="monitorDeviceId"/>: the device you chose to
     /// listen on, which the engine forgets when it doesn't open.
@@ -920,7 +934,7 @@ public sealed class AudioEngine : IDisposable
         lock (_engineLock)
         {
             RemoveChannel(model.Id);
-            var proc = new ChannelStripProcessor(model, IsMixOutputDevice, EngineMixesOnDeviceOf);
+            var proc = new ChannelStripProcessor(model, IsMixOutputDevice, EngineMixesOnDeviceOf, ListeningMixesOn);
             _channels.Add(proc);
             _personalMixer.AddMixerInput(proc.MonitorOutput);
             _streamMixer.AddMixerInput(proc.StreamOutput);

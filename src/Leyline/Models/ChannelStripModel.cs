@@ -728,11 +728,15 @@ public sealed class ChannelStripModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// What the channel is doing. Doesn't raise PropertyChanged: recording threads set it, and XAML throws when a model
+    /// it is bound to raises that on any thread but the window's.
+    /// </summary>
     [JsonIgnore]
     public string StatusText
     {
         get => _statusText;
-        set => SetProperty(ref _statusText, value);
+        set => _statusText = value;
     }
 
     [JsonIgnore]
