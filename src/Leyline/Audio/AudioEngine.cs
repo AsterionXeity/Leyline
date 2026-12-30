@@ -48,13 +48,13 @@ public sealed class AudioEngine : IDisposable
     /// <summary>A mix of its own for one listening device (the setup's "where do you hear each" columns).</summary>
     public sealed record DeviceMixSpec(string MixId, string DeviceId, Func<float> Volume);
 
-    private sealed class DeviceMix(DeviceMixSpec spec, MixingSampleProvider mixer, ISampleProvider master)
+    private sealed class DeviceMix(DeviceMixSpec spec, MixingSampleProvider mixer, MasterBusSampleProvider master)
     {
         public DeviceMixSpec Spec { get; } = spec;
         public MixingSampleProvider Mixer { get; } = mixer;
 
         /// <summary>What the output plays: the mixer with the mix's volume and limiter.</summary>
-        public ISampleProvider Master { get; } = master;
+        public MasterBusSampleProvider Master { get; } = master;
 
         public IWavePlayer? Output { get; private set; }
 
@@ -70,6 +70,10 @@ public sealed class AudioEngine : IDisposable
     private volatile Dictionary<string, int[]> _sharedDevices = new();
 
     private readonly List<DeviceMix> _deviceMixes = new();
+
+    // The device mixes' masters by mix id, for their meters. Replaced, never changed in place: the UI thread reads it
+    // without the engine's lock.
+    private volatile Dictionary<string, MasterBusSampleProvider> _deviceMixMasters = new();
     private string _currentMonitorDeviceId = string.Empty;
     private string _currentStreamDeviceId = string.Empty;
     private string _requestedStreamDeviceId = string.Empty;  // user's Stream output choice ("" = none)
@@ -100,6 +104,11 @@ public sealed class AudioEngine : IDisposable
     public float MonitorPeakRight => _personalMasterProvider.SmoothedPeakRight;
     public float StreamPeakLeft => _streamMasterProvider.SmoothedPeakLeft;
     public float StreamPeakRight => _streamMasterProvider.SmoothedPeakRight;
+
+    /// <summary>The level a device mix plays at, after its volume (0 when it has no output).</summary>
+    public float DeviceMixPeak(string mixId) => _deviceMixMasters.TryGetValue(mixId, out var master)
+        ? Math.Max(master.SmoothedPeakLeft, master.SmoothedPeakRight)
+        : 0f;
 
     public bool IsRecordingStream { get; private set; }
     public string ActiveRecordingPath { get; private set; } = string.Empty;
@@ -879,6 +888,7 @@ public sealed class AudioEngine : IDisposable
                 mix.Open();
                 _deviceMixes.Add(mix);
             }
+            _deviceMixMasters = _deviceMixes.ToDictionary(m => m.Spec.MixId, m => m.Master);
             FindSharedDevices();
 
             // A channel must not record a device a mix plays on now, and may again once none does
@@ -974,6 +984,8 @@ public sealed class AudioEngine : IDisposable
             _streamMasterProvider.DecayMeters(masterDecay);
             _discordMasterProvider.DecayMeters(masterDecay);
             _micRecMasterProvider.DecayMeters(masterDecay);
+            foreach (var mix in _deviceMixes)
+                mix.Master.DecayMeters(masterDecay);
         }
         finally
         {
