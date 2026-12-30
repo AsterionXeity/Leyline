@@ -16,7 +16,7 @@ public sealed class AppRecordingPlan(IReadOnlyCollection<string> appNames)
 {
     // Where each app last played. A quiet app keeps its place: an old session on another device says nothing about
     // where it plays next, and changing over on every pause would cut the start of its sound.
-    private readonly Dictionary<uint, HashSet<string>> _lastPlayedOn = new();
+    private readonly Dictionary<uint, List<AppSession>> _lastPlayed = new();
 
     /// <summary>
     /// The processes to record now, and the devices they play on themselves. Call it again to follow apps that start,
@@ -26,27 +26,32 @@ public sealed class AppRecordingPlan(IReadOnlyCollection<string> appNames)
         ProcessTree processes, IReadOnlyCollection<AppSession> sessions, string? defaultDeviceId, Func<string, bool> isCable)
     {
         var running = appNames.SelectMany(processes.Find).Distinct().ToList();
-        foreach (uint closed in _lastPlayedOn.Keys.Except(running).ToList())
-            _lastPlayedOn.Remove(closed);
+        foreach (uint closed in _lastPlayed.Keys.Except(running).ToList())
+            _lastPlayed.Remove(closed);
 
         var devices = new Dictionary<uint, HashSet<string>>();
+        var expected = new HashSet<uint>();   // the apps that have no sound anywhere yet
         foreach (uint app in running)
         {
             var own = sessions.Where(s => processes.IsPartOf(s.ProcessId, app)).ToList();
-            var on = own.Where(s => s.IsActive).Select(s => s.DeviceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            if (on.Count > 0)
-                _lastPlayedOn[app] = on;
-            else if (_lastPlayedOn.TryGetValue(app, out var last))
-                on = last;
-            else if (own.Count > 0)
-                on = own.Select(s => s.DeviceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            else if (defaultDeviceId != null)
-                on.Add(defaultDeviceId);   // where it will play
+            var playing = own.Where(s => s.IsActive).ToList();
+            if (playing.Count == 0 && _lastPlayed.TryGetValue(app, out var last))
+                playing = last.Where(s => processes.IsRunning(s.ProcessId)).ToList();   // not a launcher's closed game
+            _lastPlayed[app] = playing;
+
+            var on = (playing.Count > 0 ? playing : own).Select(s => s.DeviceId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (on.Count == 0)
+            {
+                expected.Add(app);
+                if (defaultDeviceId != null)
+                    on.Add(defaultDeviceId);   // where it will play
+            }
             devices[app] = on;
         }
 
         var toRecord = processes.WithoutDescendants(running.Where(app => !devices[app].Any(isCable)).ToList());
-        var playingOn = toRecord.SelectMany(app => devices[app]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The channel's apps share its sends: one that has made no sound yet must not silence the others
+        var playingOn = toRecord.Where(app => toRecord.Count == 1 || !expected.Contains(app)).SelectMany(app => devices[app]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return (toRecord, playingOn, running.Count > 0);
     }
 
@@ -60,12 +65,20 @@ public sealed class AppRecordingPlan(IReadOnlyCollection<string> appNames)
             using (device)
             {
                 string id = device.ID;
-                var sessions = device.AudioSessionManager.Sessions;
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    using var session = sessions[i];
-                    if (session.State != AudioSessionState.AudioSessionStateExpired && session.GetProcessID is var pid && pid != 0)
-                        found.Add(new AppSession(pid, id, session.State == AudioSessionState.AudioSessionStateActive));
+                    var sessions = device.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
+                    {
+                        using var session = sessions[i];
+                        if (session.State != AudioSessionState.AudioSessionStateExpired && session.GetProcessID is var pid && pid != 0)
+                            found.Add(new AppSession(pid, id, session.State == AudioSessionState.AudioSessionStateActive));
+                    }
+                }
+                catch when (!IsLeylineDevice(id))
+                {
+                    // A broken device doesn't hold up the rest. Without a cable's answer, though, its apps would be
+                    // recorded twice: the whole check fails then.
                 }
             }
         }

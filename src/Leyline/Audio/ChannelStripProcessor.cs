@@ -335,8 +335,10 @@ public sealed class ChannelStripProcessor : IDisposable
 
     private void StartAssignedAppCaptures()
     {
-        // By name only: a saved process ID can belong to another program by now
-        var names = Model.AssignedApps.Select(a => a.ProcessName).Append(Model.TargetProcessName)
+        // By name only: a saved process ID can belong to another program by now. A channel with a list of apps can still
+        // name one it was made for, which may have been taken off the list since.
+        var names = Model.AssignedApps.Select(a => a.ProcessName)
+            .Append(Model.SourceType == ChannelSourceType.ProcessCapture ? Model.TargetProcessName : string.Empty)
             .Select(n => n.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim())
             .Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
