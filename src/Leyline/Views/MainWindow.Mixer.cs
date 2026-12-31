@@ -945,11 +945,14 @@ public sealed partial class MainWindow
         var view = new BusView
         {
             Mix = mix, Fader = fader, Sources = sources,
-            Level = () => _vm.Channels.Count == 0 ? 0f : _vm.Channels.Max(c =>
-            {
-                var send = _vm.SendFor(c, mix);
-                return send.IsEnabled ? (float)Math.Max(send.CurrentMeterL, send.CurrentMeterR) : 0f;
-            }),
+            // A listening device shows what it plays, like the main output: the fader puts its volume back on
+            Level = mix.IsDeviceMix
+                ? () => _vm.Engine.DeviceMixPeak(mix.Id) / Math.Max(0.001f, mix.MasterVolume)
+                : () => _vm.Channels.Count == 0 ? 0f : _vm.Channels.Max(c =>
+                {
+                    var send = _vm.SendFor(c, mix);
+                    return send.IsEnabled ? (float)Math.Max(send.CurrentMeterL, send.CurrentMeterR) : 0f;
+                }),
             Volume = () => index switch { 0 => _vm.MonitorMasterVolume, 1 => _vm.StreamMasterVolume, _ => mix.MasterVolume }
         };
 

@@ -19,7 +19,22 @@ public sealed class ChannelStripProcessor : IDisposable
     private readonly BufferedWaveProvider _micRecBuffer;
 
     private IWaveIn? _captureDevice;
-    private readonly List<ProcessLoopbackCapture> _appCaptures = new();
+
+    // Recording the channel's apps themselves (a channel without a device), by process ID
+    private const int AppCheckMs = 5000;
+    private const int FailedAppRetryMs = 30000;
+    private readonly Dictionary<uint, ProcessLoopbackCapture> _appCaptures = new();
+    private readonly Dictionary<uint, long> _failedApps = new();   // when each may be tried again
+    private readonly object _appCaptureLock = new();
+    private CancellationTokenSource? _appCaptureStop;
+    private string? _lastAppCaptureError;
+    private readonly object _appBlockLock = new();   // held while a block of recorded sound goes through the channel
+
+    // The mixes you listen to (the Personal Mix as "", device mixes by ID) on a device where the recorded apps play
+    // themselves: you hear them there already
+    private volatile HashSet<string> _heardAlready = [];
+    private readonly Func<IReadOnlySet<string>, HashSet<string>> _listeningMixesOn;
+
     private volatile bool _isRunning;
     private float _smoothedPeakL;
     private float _smoothedPeakR;
@@ -36,8 +51,10 @@ public sealed class ChannelStripProcessor : IDisposable
     // The engine's mixes that play on a device mix's device as well (by its mix ID)
     private readonly Func<string, int[]?> _engineMixesOnDeviceOf;
 
-    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice, Func<string, int[]?> engineMixesOnDeviceOf)
+    public ChannelStripProcessor(ChannelStripModel model, Func<string, bool> isMixOutputDevice,
+        Func<string, int[]?> engineMixesOnDeviceOf, Func<IReadOnlySet<string>, HashSet<string>> listeningMixesOn)
     {
+        _listeningMixesOn = listeningMixesOn;
         _engineMixesOnDeviceOf = engineMixesOnDeviceOf;
         Model = model;
         _isMixOutputDevice = isMixOutputDevice;
@@ -49,7 +66,7 @@ public sealed class ChannelStripProcessor : IDisposable
         _micRecBuffer = CreateBusBuffer();
 
         MonitorOutput = new BusBranchSampleProvider(_personalBuffer, () =>
-            (Model.IsInputMuted || !Model.PersonalMix.IsEnabled || Model.PersonalMix.IsMuted)
+            (Model.IsInputMuted || !Model.PersonalMix.IsEnabled || Model.PersonalMix.IsMuted || _heardAlready.Contains(string.Empty))
                 ? 0f
                 : Model.InputVolume * Model.PersonalMix.Volume);
 
@@ -94,6 +111,8 @@ public sealed class ChannelStripProcessor : IDisposable
     // Through the mix you listen to, on the same device: a second time would only double it
     private bool PlaysThereAlready(string mixId)
     {
+        if (_heardAlready.Contains(mixId))
+            return true;
         if (_engineMixesOnDeviceOf(mixId) is not { } mixes)
             return false;
         foreach (int index in mixes)
@@ -148,14 +167,21 @@ public sealed class ChannelStripProcessor : IDisposable
                 StartVirtualBusLoopbackCapture();
             }
 
-            // Fallback path: If no virtual playback device is assigned/active on this channel, use per-process loopback capture
-            if (_captureDevice == null)
+            // A channel with a Leyline cable only ever reads the cable. While the cable's device isn't there (Leyline
+            // just started, or the device is switched off) its apps play somewhere else, often on another channel's
+            // cable: recording them as well would play them twice. The channel restarts once the device appears.
+            if (!string.IsNullOrWhiteSpace(Model.CableId))
+            {
+                if (string.IsNullOrWhiteSpace(Model.DeviceId))
+                    Model.StatusText = "Waiting for Leyline's audio devices";
+                return;
+            }
+
+            // Fallback path: If no virtual playback device is assigned/active on this channel, use per-process loopback
+            // capture. Not when a mix plays on the channel's device: its apps are heard there already.
+            if (_captureDevice == null && !_isMixOutputDevice(Model.DeviceId))
             {
                 StartAssignedAppCaptures();
-                if (_appCaptures.Count == 0)
-                {
-                    Model.StatusText = "Idle (No Device / Active App)";
-                }
             }
         }
         catch (Exception ex)
@@ -249,7 +275,7 @@ public sealed class ChannelStripProcessor : IDisposable
 
         if (device == null || device.State != DeviceState.Active || device.DataFlow != DataFlow.Render)
         {
-            Model.StatusText = _appCaptures.Count > 0 ? $"Apps ({_appCaptures.Count} active)" : "Unselected";
+            Model.StatusText = "Unselected";
             return;
         }
 
@@ -309,48 +335,106 @@ public sealed class ChannelStripProcessor : IDisposable
 
     private void StartAssignedAppCaptures()
     {
-        var pids = new HashSet<uint>();
+        // By name only: a saved process ID can belong to another program by now. A channel with a list of apps can still
+        // name one it was made for, which may have been taken off the list since.
+        var names = Model.AssignedApps.Select(a => a.ProcessName)
+            .Append(Model.SourceType == ChannelSourceType.ProcessCapture ? Model.TargetProcessName : string.Empty)
+            .Select(n => n.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim())
+            .Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (names.Count == 0)
+        {
+            Model.StatusText = "Idle (No Device / Active App)";
+            return;
+        }
 
-        if (Model.TargetProcessId != 0)
-            pids.Add(Model.TargetProcessId);
+        var stop = new CancellationTokenSource();
+        lock (_appCaptureLock)
+            _appCaptureStop = stop;
+        Task.Run(() => RecordAppsAsync(names, stop.Token));
+    }
 
-        foreach (var app in Model.AssignedApps)
+    /// <summary>Records the channel's apps until it stops, and follows them as they start, close and change devices.</summary>
+    private async Task RecordAppsAsync(List<string> names, CancellationToken stopped)
+    {
+        var plan = new AppRecordingPlan(names);
+        var mixer = new AppCaptureMixer((samples, frames) =>
+        {
+            lock (_appBlockLock)
+                if (_isRunning)
+                    ProcessAndDispatchStereo(samples, frames);
+        });
+
+        while (!stopped.IsCancellationRequested)
         {
             try
             {
-                string cleanName = app.ProcessName.Replace(".exe", "", StringComparison.OrdinalIgnoreCase).Trim();
-                var procs = Process.GetProcessesByName(cleanName);
-                var running = procs.FirstOrDefault(p => !p.HasExited);
-                if (running != null)
-                {
-                    app.IsAvailable = true;
-                    app.ActiveProcessId = (uint)running.Id;
-                    pids.Add((uint)running.Id);
-                }
-                else
-                {
-                    app.IsAvailable = false;
-                    app.ActiveProcessId = 0;
-                }
+                var (sessions, defaultDevice) = AppRecordingPlan.ReadSessions();
+                var (toRecord, playingOn, isAnyRunning) = plan.Next(ProcessTree.Read(), sessions, defaultDevice, AppRecordingPlan.IsLeylineDevice);
+                var heardAlready = _listeningMixesOn(playingOn);
+                UpdateAppCaptures(toRecord, heardAlready, mixer, stopped);
+                Model.StatusText = toRecord.Count > 0 ? $"Capturing {toRecord.Count} app(s)"
+                    : isAnyRunning ? "Already plays through another channel" : "Idle (No Device / Active App)";
             }
-            catch
+            catch (Exception ex)
             {
-                app.IsAvailable = false;
+                ReportAppCaptureError(ex);   // can't tell where the apps play: leave everything as it is until the next check
+            }
+
+            try { await Task.Delay(AppCheckMs, stopped); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private void UpdateAppCaptures(List<uint> toRecord, HashSet<string> heardAlready, AppCaptureMixer mixer, CancellationToken stopped)
+    {
+        lock (_appCaptureLock)
+        {
+            if (stopped.IsCancellationRequested)
+                return;
+
+            foreach (uint pid in _appCaptures.Keys.Except(toRecord).ToList())
+            {
+                _appCaptures.Remove(pid, out var old);
+                Task.Run(old!.Dispose);
+            }
+            _heardAlready = heardAlready;
+            foreach (uint pid in toRecord)
+            {
+                if (_appCaptures.ContainsKey(pid) || (_failedApps.TryGetValue(pid, out long retryAt) && Environment.TickCount64 < retryAt))
+                    continue;
+                var capture = new ProcessLoopbackCapture(pid);
+                capture.DataAvailable += (_, e) => mixer.Write(capture, e.Buffer.AsSpan(0, e.BytesRecorded));
+                capture.RecordingStopped += (_, e) =>
+                {
+                    mixer.Remove(capture);
+                    if (e.Exception != null)
+                        OnAppCaptureFailed(pid, capture, e.Exception);
+                };
+                _appCaptures[pid] = capture;
+                capture.StartRecording();
             }
         }
+    }
 
-        foreach (uint pid in pids)
+    private void OnAppCaptureFailed(uint pid, ProcessLoopbackCapture capture, Exception error)
+    {
+        lock (_appCaptureLock)
         {
-            var procCap = new ProcessLoopbackCapture(pid, string.Empty);
-            procCap.DataAvailable += OnCaptureDataAvailable;
-            _appCaptures.Add(procCap);
-            procCap.StartRecording();
+            if (!_appCaptures.TryGetValue(pid, out var current) || current != capture)
+                return;   // stopped, or replaced, in the meantime
+            _appCaptures.Remove(pid);
+            _failedApps[pid] = Environment.TickCount64 + FailedAppRetryMs;
         }
+        ReportAppCaptureError(error);
+    }
 
-        if (_appCaptures.Count > 0)
-        {
-            Model.StatusText = $"Capturing {_appCaptures.Count} app(s)";
-        }
+    private void ReportAppCaptureError(Exception error)
+    {
+        Model.StatusText = "Couldn't record an app";
+        if (Interlocked.Exchange(ref _lastAppCaptureError, error.Message) != error.Message)   // it is tried again and again
+            LeylineDriverService.Log($"channel {Model.Name}: recording an app failed: {error.Message}");
     }
 
     private void OnCaptureDataAvailable(object? sender, WaveInEventArgs e)
@@ -528,17 +612,19 @@ public sealed class ChannelStripProcessor : IDisposable
             _captureDevice = null;
         }
 
-        foreach (var appCap in _appCaptures)
+        ProcessLoopbackCapture[] appCaptures;
+        lock (_appCaptureLock)
         {
-            try
-            {
-                appCap.DataAvailable -= OnCaptureDataAvailable;
-                appCap.StopRecording();
-                appCap.Dispose();
-            }
-            catch { }
+            _appCaptureStop?.Cancel();
+            _appCaptureStop = null;
+            appCaptures = _appCaptures.Values.ToArray();
+            _appCaptures.Clear();
         }
-        _appCaptures.Clear();
+        // Not waited for: one that Windows is still setting up can't stop until that is done. What they still deliver
+        // is dropped (_isRunning), but a block that is in the effects now has to come out before Dispose frees them.
+        foreach (var appCap in appCaptures)
+            Task.Run(appCap.Dispose);
+        lock (_appBlockLock) { }
 
         _personalBuffer.ClearBuffer();
         _streamBuffer.ClearBuffer();
